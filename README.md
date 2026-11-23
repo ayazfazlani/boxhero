@@ -1,0 +1,84 @@
+# Shumburo Store — Next.js
+
+This is the Next.js replacement for the Laravel stock-management application. The original inventory database remains untouched during the SaaS rollout.
+
+## Features
+
+- Existing inventory workflows and authentication
+- SaaS platform database foundation for organizations, stores, locations, roles, plan entitlements, subscriptions, storefronts, catalog, orders, and inventory
+- Category-specific product details for general retail, clothing, electronics, mobile shops, pharmacies, hotels, and other businesses
+- Plan-gated product barcodes and stock-in/stock-out scanning (USB/Bluetooth scanners and supported device cameras)
+- Inventory analytics for estimated sales, cost of goods sold, stock cover, and inventory turnover
+- Currency selection and plan-gated public-store configuration with location selection
+- PostgreSQL row-level security policies on tenant-owned platform tables
+
+## Requirements and startup
+
+- Node.js 22.5 or later
+- PostgreSQL for the SaaS platform database
+
+Create a local environment file and generate a private session secret:
+
+```sh
+cp .env.example .env.local
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Set the generated value as `SESSION_SECRET` in `.env.local`. Provision a **new, dedicated PostgreSQL database**. Set `SAAS_DATABASE_URL` to a least-privilege application role and `SAAS_MIGRATIONS_DATABASE_URL` to a separate schema-owner role. Do not reuse the existing inventory database URL.
+
+Install dependencies and run the app:
+
+```sh
+npm install
+npm run dev
+```
+
+### SaaS database foundation
+
+The initial schema migration is versioned, checksummed, and run in a transaction under a PostgreSQL advisory lock. It refuses to fall back to `DATABASE_URL` if the dedicated URL is missing.
+
+```sh
+npm run db:migrate
+```
+
+The migration runner loads `.env.local` and reads only `SAAS_MIGRATIONS_DATABASE_URL`. Application requests use `SAAS_DATABASE_URL`; do not run the app with the schema-owner role. After setting both URLs, run `npm run db:migrate` from `next-app`.
+
+### Platform Super Admin
+
+The platform Super Admin is separate from tenant-owned roles and has its own standalone interface at `/platform-admin`, outside the tenant workspace sidebar. Set `SAAS_SUPER_ADMIN_EMAILS` to a comma-separated list of verified SaaS account emails in `.env.local` (the local development account is configured in this workspace). Restart the app after changing environment settings.
+
+Before using the panel, run `npm run db:migrate` with `SAAS_MIGRATIONS_DATABASE_URL` set to the schema-owner PostgreSQL URL. Migration `0002_platform_admin_rls.sql` adds the audited platform-admin table and explicit RLS checks for cross-tenant operations. Never set the allowlist based on a request parameter or tenant role.
+
+The panel provides tenant and subscription-record management, plan entitlements and Stripe price-ID mappings, tenant usage, and an admin audit log. Subscription edits are administrative database changes only; Stripe checkout, invoicing, refunds, and webhook synchronization are not implemented yet. Plans can independently include barcode scanning and public-store configuration.
+
+If PostgreSQL is not installed yet, start a local PostgreSQL server or container and create the `shumburo_saas` database first. The app cannot save signup accounts until PostgreSQL is running and `npm run db:migrate` has completed. Signup will show an explicit “Account not created” message when this setup is missing.
+
+**This is not a production cutover.** The SaaS workspace uses its own tenant-aware authentication and API routes, while the original inventory application and its `DATABASE_URL` remain separate. Keep the existing inventory database unchanged until a planned migration and production cutover are completed. Migration `0003_category_inventory_entitlements.sql` adds store-category detail tables, barcode indexes, and the barcode/public-store plan entitlements.
+
+The public-store settings currently save a tenant's storefront slug, publication flag, and allowed locations. Customer-facing catalog pages, online checkout, payment processing, and order fulfillment are not implemented. Analytics are estimates based on recorded sale movements and current variant prices/costs, not accounting reports. The currency picker is a curated list of common currencies rather than a complete ISO catalog.
+
+### Existing administrator bootstrap
+
+```sh
+npm run create-admin
+```
+
+The existing administrator bootstrap belongs to the current inventory schema and is not part of the new SaaS onboarding flow yet.
+
+## Email setup
+
+Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` in `.env.local` to enable invitations and password-reset links.
+
+## SaaS account signup
+
+Visit `/saas/register` to create a business account with your name, email, password and confirmation, business category, and requested tenant subdomain. The success screen confirms account creation and shows the chosen subdomain. Email verification is required before SaaS sign-in; sign-in uses only email and password.
+
+In development (`NODE_ENV` is not `production`), signup verifies and activates the account in the same database transaction and signs the new owner in immediately, so SMTP is not required for local testing. Production continues to require email verification.
+
+## Validation
+
+```sh
+npm test
+npx tsc --noEmit
+npm run build
+```

@@ -1,0 +1,589 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import type { SaasUser } from "@/lib/saas-auth";
+import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
+import { saasCurrencies } from "@/lib/saas-currencies";
+
+type ManagementMode = "stores" | "team" | "settings";
+type Location = {
+  id: string | number;
+  name: string;
+  countryCode: string;
+  province: string | null;
+  city: string | null;
+  area: string | null;
+  addressLine: string | null;
+  postalCode: string | null;
+  timezone: string;
+  isDefault: boolean;
+};
+type Store = {
+  id: string | number;
+  name: string;
+  slug: string;
+  business_category: string;
+  category_name: string;
+  default_currency: string;
+  status: string;
+  storefront: {
+    id: string | number;
+    slug: string;
+    published: boolean;
+    name: string | null;
+    description: string | null;
+    seoTitle: string | null;
+    seoDescription: string | null;
+    logoUrl: string | null;
+    bannerUrl: string | null;
+    settings: { locationIds?: Array<string | number> };
+  } | null;
+  locations: Location[];
+};
+type Role = { id: string | number; name: string; description: string | null; permissions: string[] };
+type MemberStore = { storeId: string | number; storeName: string; roleId: string | number | null; roleName: string | null };
+type Member = { id: string | number; name: string; email: string; status: string; stores: MemberStore[] };
+type Permission = { key: string; description: string };
+type ManagementData = {
+  organization: { name: string; business_category: string; default_currency: string; timezone: string };
+  stores: Store[];
+  members: Member[];
+  roles: Role[];
+  permissions: Permission[];
+  limits: Record<string, number | null>;
+  features: Record<string, boolean>;
+  ownerUserId: number | null;
+  categoryChoices: Array<{ name: string; business_category: string }>;
+};
+
+const categories = [
+  ["general_retail", "General retail"], ["clothing", "Clothing & fashion"],
+  ["electronics", "Electronics"], ["mobile", "Mobile shop & services"],
+  ["pharmacy", "Pharmacy"], ["hotel", "Hotel & hospitality"], ["other", "Other"],
+];
+
+const blankLocation = () => ({
+  name: "Main location",
+  countryCode: "US",
+  province: "",
+  city: "",
+  area: "",
+  addressLine: "",
+  postalCode: "",
+  timezone: "UTC",
+});
+
+export function SaasManagement({ user, mode }: { user: SaasUser; mode: ManagementMode }) {
+  const { selectedStoreId: globalStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const [data, setData] = useState<ManagementData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [selectedStoreId, setSelectedStoreIdLocal] = useState(String(globalStoreId || user.stores[0]?.id || ""));
+  const [storeForm, setStoreForm] = useState({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency, status: "active" });
+  const [createStoreForm, setCreateStoreForm] = useState({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency });
+  const [firstLocation, setFirstLocation] = useState(blankLocation());
+  const [locationForm, setLocationForm] = useState(blankLocation());
+  const [newLocationForm, setNewLocationForm] = useState(() => ({ ...blankLocation(), name: "" }));
+  const [editingLocationId, setEditingLocationId] = useState("");
+  const [memberForm, setMemberForm] = useState({ email: "", storeId: String(user.stores[0]?.id ?? ""), roleId: "" });
+  const [roleForm, setRoleForm] = useState({ name: "", description: "", permissions: [] as string[] });
+  const [editingRoleId, setEditingRoleId] = useState("");
+  const [organizationForm, setOrganizationForm] = useState({
+    name: user.organization.name,
+    category: user.organization.business_category,
+    currency: user.organization.default_currency,
+    timezone: "UTC",
+  });
+  const [storefrontForm, setStorefrontForm] = useState({
+    slug: "", published: false, locationIds: [] as string[],
+    name: "", description: "", seoTitle: "", seoDescription: "", logoUrl: "", bannerUrl: "",
+  });
+
+  const selectedStore = data?.stores.find((store) => String(store.id) === selectedStoreId) ?? null;
+  const canManageTeam = user.organizationPermissions.includes("team.manage");
+  const canManageOrganization = user.organizationPermissions.includes("stores.manage");
+  const accessibleStore = user.stores.find((store) => String(store.id) === selectedStoreId);
+  const canManageSelectedStore = canManageOrganization || Boolean(accessibleStore?.permissions.includes("stores.manage"));
+  const storeLimit = data?.limits.stores;
+  const locationLimit = data?.limits.locations;
+  const memberLimit = data?.limits.members;
+  const storeLimitReached = data !== null && storeLimit !== null &&
+    (storeLimit === undefined || data.stores.length >= storeLimit);
+  const locationLimitReached = data !== null && canManageOrganization && locationLimit !== null &&
+    (locationLimit === undefined || data.stores.reduce((total, store) => total + store.locations.length, 0) >= locationLimit);
+  const activeMemberCount = data?.members.filter((member) => member.status === "active").length ?? 0;
+  const memberLimitReached = memberLimit !== null &&
+    (memberLimit === undefined || activeMemberCount >= memberLimit);
+  const categoryLabel = (category: string) => categories.find(([key]) => key === category)?.[1] ?? category;
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/saas/manage", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load management settings.");
+      const management = result as ManagementData;
+      setData(management);
+      setOrganizationForm({
+        name: management.organization.name,
+        category: management.organization.business_category,
+        currency: management.organization.default_currency,
+        timezone: management.organization.timezone,
+      });
+      if (!selectedStoreId && management.stores[0]) setSelectedStoreIdLocal(String(management.stores[0].id));
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load management settings.");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedStoreId]);
+
+  useEffect(() => { void loadData(); }, [loadData]);
+
+  useEffect(() => {
+    if (!selectedStore) return;
+    setStoreForm({
+      name: selectedStore.name,
+      category: selectedStore.business_category,
+      categoryName: selectedStore.category_name ?? "",
+      currency: selectedStore.default_currency,
+      status: selectedStore.status,
+    });
+    setStorefrontForm({
+      slug: selectedStore.storefront?.slug ?? `${selectedStore.slug}-shop`,
+      published: selectedStore.storefront?.published ?? false,
+      name: selectedStore.storefront?.name ?? selectedStore.name,
+      description: selectedStore.storefront?.description ?? "",
+      seoTitle: selectedStore.storefront?.seoTitle ?? "",
+      seoDescription: selectedStore.storefront?.seoDescription ?? "",
+      logoUrl: selectedStore.storefront?.logoUrl ?? "",
+      bannerUrl: selectedStore.storefront?.bannerUrl ?? "",
+      locationIds: (selectedStore.storefront?.settings.locationIds ?? selectedStore.locations.map((location) => location.id))
+        .map(String),
+    });
+  }, [selectedStore]);
+
+  useEffect(() => {
+    if (data?.roles[0] && !memberForm.roleId) {
+      setMemberForm((current) => ({ ...current, roleId: String(data.roles[0].id) }));
+    }
+  }, [data?.roles, memberForm.roleId]);
+
+  async function submitAction(event: FormEvent<HTMLFormElement>, payload: Record<string, unknown>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/saas/manage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save these settings.");
+      setNotice(result.message || "Changes saved.");
+      if (payload.action === "location.create") setNewLocationForm({ ...blankLocation(), name: "" });
+      if (payload.action === "location.update") setEditingLocationId("");
+      await loadData();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not save these settings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function chooseStore(store: Store) {
+    setSelectedStoreIdLocal(String(store.id));
+    if (store.status === "active" && user.stores.some((item) => String(item.id) === String(store.id))) {
+      setSelectedStoreId(Number(store.id));
+    }
+  }
+
+  const memberCountLabel = useMemo(() => {
+    const active = data?.members.filter((member) => member.status === "active").length ?? 0;
+    const limit = data?.limits.members;
+    return `${active}${limit === null || limit === undefined ? "" : ` / ${limit}`}`;
+  }, [data?.limits.members, data?.members]);
+
+  const pageInfo = {
+    stores: ["Stores & locations", "Manage store profiles, access, and inventory locations."],
+    team: ["Team & permissions", "Add verified accounts, assign store roles, and configure permissions."],
+    settings: ["Business settings", "Update organization-wide business preferences."],
+  }[mode];
+
+  return (
+    <div className="saas-shell saas-management-page">
+      <header className="saas-header">
+        <div><h1>{pageInfo[0]}</h1><p>{pageInfo[1]}</p></div>
+        <button className="button" type="button" onClick={() => void loadData()}>Refresh</button>
+      </header>
+      {notice && <div className="notice success" role="status">{notice}</div>}
+      {error && <div className="notice error" role="alert">{error}</div>}
+      {loading ? <section className="saas-card"><p>Loading your management settings…</p></section> : data && (
+        <>
+          {mode === "stores" && (
+            <div className="saas-management-split">
+              <section className="saas-card saas-management-list">
+                <div className="saas-panel-heading">
+                  <strong>Store list</strong>
+                  <span>{data.stores.length}{data.limits.stores === null || data.limits.stores === undefined ? "" : ` / ${data.limits.stores}`}</span>
+                </div>
+                <div className="saas-management-items">
+                  {data.stores.map((store) => (
+                    <button
+                      type="button"
+                      key={store.id}
+                      className={`saas-management-item${selectedStoreId === String(store.id) ? " selected" : ""}`}
+                      onClick={() => chooseStore(store)}
+                      aria-pressed={selectedStoreId === String(store.id)}
+                    >
+                      <span className="saas-catalog-product-mark">{store.name.slice(0, 1).toUpperCase()}</span>
+                      <span><strong>{store.name}</strong><small>{store.category_name || categoryLabel(store.business_category)} · {store.status}</small></span>
+                    </button>
+                  ))}
+                  {!data.stores.length && <div className="saas-empty-state"><strong>No stores available</strong></div>}
+                </div>
+              </section>
+              <section className="saas-card saas-management-detail">
+                {canManageSelectedStore && selectedStore ? (
+                  <>
+                    <div className="saas-panel-heading"><strong>Store settings</strong><span>{selectedStore.slug}</span></div>
+                    <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
+                      action: "store.update", storeId: selectedStore.id, ...storeForm,
+                    })}>
+                      <label>Store name<input required maxLength={120} value={storeForm.name} onChange={(event) => setStoreForm({ ...storeForm, name: event.target.value })} /></label>
+                      <label>Category name<input required list="store-category-choices" maxLength={120} value={storeForm.categoryName} onChange={(event) => {
+                        const categoryName = event.target.value;
+                        const existing = data.categoryChoices.find((choice) => choice.name === categoryName);
+                        setStoreForm({ ...storeForm, categoryName, ...(existing ? { category: existing.business_category } : {}) });
+                      }} placeholder="Choose or type a category" /></label>
+                      <datalist id="store-category-choices">{data.categoryChoices.map((choice) => <option key={choice.name} value={choice.name} />)}</datalist>
+                      <label>Inventory category<select value={storeForm.category} onChange={(event) => setStoreForm({ ...storeForm, category: event.target.value })}>
+                        {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                      </select></label>
+                      <label>Default currency<select required value={storeForm.currency} onChange={(event) => setStoreForm({ ...storeForm, currency: event.target.value })}>
+                        {!saasCurrencies.some(([code]) => code === storeForm.currency) && <option value={storeForm.currency}>{storeForm.currency}</option>}
+                        {saasCurrencies.map(([code, currencyName]) => <option key={code} value={code}>{code} · {currencyName}</option>)}
+                      </select></label>
+                      <label>Status<select value={storeForm.status} onChange={(event) => setStoreForm({ ...storeForm, status: event.target.value })}>
+                        <option value="active">Active</option><option value="suspended">Suspended</option><option value="closed">Closed</option>
+                      </select></label>
+                      <button className="button primary" disabled={busy}>Save store</button>
+                    </form>
+                    <div className="saas-location-manager">
+                      <div className="saas-panel-heading"><strong>Locations</strong><span>{selectedStore.locations.length}{data.limits.locations === null || data.limits.locations === undefined ? "" : ` / ${data.limits.locations}`}</span></div>
+                      {selectedStore.locations.map((location) => (
+                        <button
+                          type="button"
+                          className={`saas-location-row${editingLocationId === String(location.id) ? " selected" : ""}`}
+                          key={location.id}
+                          onClick={() => {
+                            setEditingLocationId(String(location.id));
+                            setLocationForm({
+                              name: location.name, countryCode: location.countryCode, province: location.province ?? "",
+                              city: location.city ?? "", area: location.area ?? "", addressLine: location.addressLine ?? "",
+                              postalCode: location.postalCode ?? "", timezone: location.timezone,
+                            });
+                          }}
+                        >
+                          <span><strong>{location.name}{location.isDefault ? " · Default" : ""}</strong><small>{[location.city, location.province, location.countryCode].filter(Boolean).join(", ")}</small></span>
+                          <span>Edit</span>
+                        </button>
+                      ))}
+                      {editingLocationId && (
+                        <form className="saas-admin-form saas-location-form" onSubmit={(event) => void submitAction(event, {
+                          action: "location.update", storeId: selectedStore.id, locationId: editingLocationId, location: locationForm,
+                        })}>
+                          <label>Location name<input required value={locationForm.name} onChange={(event) => setLocationForm({ ...locationForm, name: event.target.value })} /></label>
+                          <label>Country code<input required maxLength={2} value={locationForm.countryCode} onChange={(event) => setLocationForm({ ...locationForm, countryCode: event.target.value.toUpperCase() })} /></label>
+                          <label>Province / state<input value={locationForm.province} onChange={(event) => setLocationForm({ ...locationForm, province: event.target.value })} /></label>
+                          <label>City<input value={locationForm.city} onChange={(event) => setLocationForm({ ...locationForm, city: event.target.value })} /></label>
+                          <label>Area<input value={locationForm.area} onChange={(event) => setLocationForm({ ...locationForm, area: event.target.value })} /></label>
+                          <label>Address<input value={locationForm.addressLine} onChange={(event) => setLocationForm({ ...locationForm, addressLine: event.target.value })} /></label>
+                          <label>Postal code<input value={locationForm.postalCode} onChange={(event) => setLocationForm({ ...locationForm, postalCode: event.target.value })} /></label>
+                          <label>Time zone<input required value={locationForm.timezone} onChange={(event) => setLocationForm({ ...locationForm, timezone: event.target.value })} /></label>
+                          <button className="button primary" disabled={busy}>Save location</button>
+                          <button type="button" className="button" onClick={() => setEditingLocationId("")}>Cancel</button>
+                        </form>
+                      )}
+                      {locationLimitReached && <p className="saas-plan-limit-note">Your current plan has reached its location limit.</p>}
+                      <form className="saas-admin-form saas-location-form" onSubmit={(event) => void submitAction(event, {
+                        action: "location.create", storeId: selectedStore.id, location: newLocationForm,
+                      })}>
+                        <h3>Add location</h3>
+                        <label>Location name<input required value={newLocationForm.name} onChange={(event) => setNewLocationForm({ ...newLocationForm, name: event.target.value })} placeholder="e.g. Downtown branch" /></label>
+                        <label>Country code<input required maxLength={2} value={newLocationForm.countryCode} onChange={(event) => setNewLocationForm({ ...newLocationForm, countryCode: event.target.value.toUpperCase() })} /></label>
+                        <label>City<input value={newLocationForm.city} onChange={(event) => setNewLocationForm({ ...newLocationForm, city: event.target.value })} /></label>
+                        <label>Time zone<input required value={newLocationForm.timezone} onChange={(event) => setNewLocationForm({ ...newLocationForm, timezone: event.target.value })} /></label>
+                        <button className="button" disabled={busy || locationLimitReached}>Add location</button>
+                      </form>
+                    </div>
+                    <section className="saas-public-store-manager">
+                      <div className="saas-panel-heading"><strong>Public store</strong><span>{selectedStore.storefront ? "Configured" : "Not created"}</span></div>
+                      {!data.features.public_store ? (
+                        <p className="saas-plan-limit-note">Public storefront creation is not included in your active plan.</p>
+                      ) : (
+                        <>
+                          <p className="saas-public-store-note">Choose which store locations are shown to online customers. Location details are managed here with the storefront settings.</p>
+                          <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
+                            action: "storefront.save",
+                            storeId: selectedStore.id,
+                            ...storefrontForm,
+                            locationIds: storefrontForm.locationIds.map(Number),
+                          })}>
+                            <label>Public store address / slug<input required maxLength={60} pattern="[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*" value={storefrontForm.slug} onChange={(event) => setStorefrontForm({ ...storefrontForm, slug: event.target.value.toLowerCase() })} /></label>
+                            <div className="form-grid">
+                              <label>Store name<input required maxLength={120} value={storefrontForm.name} onChange={(event) => setStorefrontForm({ ...storefrontForm, name: event.target.value })} /></label>
+                              <label>Logo URL<input type="url" maxLength={1000} value={storefrontForm.logoUrl} onChange={(event) => setStorefrontForm({ ...storefrontForm, logoUrl: event.target.value })} placeholder="https://..." /></label>
+                              <label>Banner URL<input type="url" maxLength={1000} value={storefrontForm.bannerUrl} onChange={(event) => setStorefrontForm({ ...storefrontForm, bannerUrl: event.target.value })} placeholder="https://..." /></label>
+                              <label>SEO title<input maxLength={70} value={storefrontForm.seoTitle} onChange={(event) => setStorefrontForm({ ...storefrontForm, seoTitle: event.target.value })} /></label>
+                            </div>
+                            <label>Store description<textarea rows={4} maxLength={10000} value={storefrontForm.description} onChange={(event) => setStorefrontForm({ ...storefrontForm, description: event.target.value })} placeholder="Rich HTML store description..." /></label>
+                            <label>SEO description<textarea rows={3} maxLength={160} value={storefrontForm.seoDescription} onChange={(event) => setStorefrontForm({ ...storefrontForm, seoDescription: event.target.value })} /></label>
+                            <fieldset className="saas-public-store-locations">
+                              <legend>Public locations</legend>
+                              {!selectedStore.locations.length ? <span>Add a store location before setting up public locations.</span> : selectedStore.locations.map((location) => (
+                                <label key={location.id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={storefrontForm.locationIds.includes(String(location.id))}
+                                    onChange={(event) => setStorefrontForm((current) => ({
+                                      ...current,
+                                      locationIds: event.target.checked
+                                        ? [...current.locationIds, String(location.id)]
+                                        : current.locationIds.filter((id) => id !== String(location.id)),
+                                    }))}
+                                  />
+                                  <span>{location.name}<small>{[location.city, location.province, location.countryCode].filter(Boolean).join(", ")}</small></span>
+                                </label>
+                              ))}
+                            </fieldset>
+                            <label className="saas-admin-checkbox"><input type="checkbox" checked={storefrontForm.published} onChange={(event) => setStorefrontForm({ ...storefrontForm, published: event.target.checked })} />Mark storefront as published</label>
+                            <button className="button primary" disabled={busy || !selectedStore.locations.length}>{busy ? "Saving…" : selectedStore.storefront ? "Save public store" : "Create public store"}</button>
+                          </form>
+                          {selectedStore.storefront?.published && (
+                            <p className="saas-public-store-note">
+                              Public store: <a className="text-button" href={`/store/${selectedStore.storefront.slug}`} target="_blank" rel="noreferrer">Open /store/{selectedStore.storefront.slug}</a>
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </section>
+                  </>
+                ) : (
+                  <div className="saas-empty-state"><strong>Select a store you can manage</strong><span>Store permissions are limited to your assigned stores.</span></div>
+                )}
+              </section>
+              {canManageOrganization && (
+                <section className="saas-card saas-wide">
+                  <h2>Create a store</h2>
+                  {(storeLimitReached || locationLimitReached) && (
+                    <p className="saas-plan-limit-note">
+                      {storeLimitReached
+                        ? "Your current plan has reached its store limit."
+                        : "Your current plan has reached its location limit."}
+                    </p>
+                  )}
+                  <form className="saas-admin-form saas-admin-form-wide" onSubmit={(event) => {
+                    event.preventDefault();
+                    setBusy(true);
+                    setError("");
+                    setNotice("");
+                    void (async () => {
+                      try {
+                        const response = await fetch("/api/saas/manage", {
+                          method: "POST", headers: { "content-type": "application/json" },
+                          body: JSON.stringify({ action: "store.create", ...createStoreForm, location: firstLocation }),
+                        });
+                        const result = await response.json();
+                        if (!response.ok) throw new Error(result.error || "Could not create store.");
+                        setNotice(result.message);
+                        setCreateStoreForm({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency });
+                        setFirstLocation(blankLocation());
+                        window.localStorage.setItem("saas-selected-store", String(result.storeId));
+                        window.location.assign("/saas/stores");
+                      } catch (requestError) {
+                        setError(requestError instanceof Error ? requestError.message : "Could not create store.");
+                      } finally { setBusy(false); }
+                    })();
+                  }}>
+                    <label>Store name<input required maxLength={120} value={createStoreForm.name} onChange={(event) => setCreateStoreForm({ ...createStoreForm, name: event.target.value })} /></label>
+                    <label>Category name<input required list="create-store-category-choices" maxLength={120} value={createStoreForm.categoryName} onChange={(event) => {
+                      const categoryName = event.target.value;
+                      const existing = data.categoryChoices.find((choice) => choice.name === categoryName);
+                      setCreateStoreForm({ ...createStoreForm, categoryName, ...(existing ? { category: existing.business_category } : {}) });
+                    }} placeholder="Choose or type a category" /></label>
+                    <datalist id="create-store-category-choices">{data.categoryChoices.map((choice) => <option key={choice.name} value={choice.name} />)}</datalist>
+                    <label>Inventory category<select value={createStoreForm.category} onChange={(event) => setCreateStoreForm({ ...createStoreForm, category: event.target.value })}>{categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+                    <label>Currency<select required value={createStoreForm.currency} onChange={(event) => setCreateStoreForm({ ...createStoreForm, currency: event.target.value })}>
+                      {!saasCurrencies.some(([code]) => code === createStoreForm.currency) && <option value={createStoreForm.currency}>{createStoreForm.currency}</option>}
+                      {saasCurrencies.map(([code, currencyName]) => <option key={code} value={code}>{code} · {currencyName}</option>)}
+                    </select></label>
+                    <label>First location<input required value={firstLocation.name} onChange={(event) => setFirstLocation({ ...firstLocation, name: event.target.value })} /></label>
+                    <label>Country code<input required maxLength={2} value={firstLocation.countryCode} onChange={(event) => setFirstLocation({ ...firstLocation, countryCode: event.target.value.toUpperCase() })} /></label>
+                    <label>City<input value={firstLocation.city} onChange={(event) => setFirstLocation({ ...firstLocation, city: event.target.value })} /></label>
+                    <button className="button primary" disabled={busy || storeLimitReached || locationLimitReached}>{busy ? "Creating…" : "Create store"}</button>
+                  </form>
+                </section>
+              )}
+            </div>
+          )}
+
+          {mode === "team" && (
+            <div className="saas-management-stack">
+              {canManageTeam ? (
+                <>
+                  <section className="saas-card">
+                    <div className="saas-section-heading"><div><span className="muted">TEAM MEMBERS</span><h2>{memberCountLabel} active members</h2></div></div>
+                    <div className="saas-table-wrap"><table className="saas-table">
+                      <thead><tr><th>Member</th><th>Status</th><th>Store access and role</th><th>Action</th></tr></thead>
+                      <tbody>{data.members.map((member) => (
+                        <tr key={member.id}>
+                          <td>{member.name}<small>{member.email}</small></td>
+                          <td>{member.status}</td>
+                          <td><div className="saas-member-stores">
+                            {member.stores.map((entry) => (
+                              <label key={entry.storeId}>{entry.storeName}
+                                <select
+                                  value={entry.roleId ?? ""}
+                                  disabled={busy || String(member.id) === String(data.ownerUserId)}
+                                  onChange={(event) => {
+                                    if (!event.target.value) return;
+                                    setBusy(true);
+                                    void fetch("/api/saas/manage", {
+                                      method: "POST", headers: { "content-type": "application/json" },
+                                      body: JSON.stringify({ action: "team.set-role", userId: member.id, storeId: entry.storeId, roleId: event.target.value }),
+                                    }).then(async (response) => {
+                                      const result = await response.json();
+                                      if (!response.ok) throw new Error(result.error || "Could not assign role.");
+                                      setNotice(result.message);
+                                      await loadData();
+                                    }).catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Could not assign role."))
+                                      .finally(() => setBusy(false));
+                                  }}
+                                >
+                                  <option value="">No role</option>
+                                  {data.roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                                </select>
+                              </label>
+                            ))}
+                          </div></td>
+                          <td>{String(member.id) === String(data.ownerUserId) ? "Owner" : String(member.id) === String(user.id) ? "You" : member.status === "active" ? (
+                            <button type="button" className="text-button danger-text" disabled={busy} onClick={() => {
+                              if (!window.confirm(`Suspend access for ${member.name}?`)) return;
+                              setBusy(true);
+                              void fetch("/api/saas/manage", {
+                                method: "POST", headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ action: "team.remove", userId: member.id }),
+                              }).then(async (response) => {
+                                const result = await response.json();
+                                if (!response.ok) throw new Error(result.error || "Could not suspend this member.");
+                                setNotice(result.message);
+                                await loadData();
+                              }).catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Could not suspend this member."))
+                                .finally(() => setBusy(false));
+                            }}>Suspend</button>
+                          ) : "Suspended"}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table></div>
+                  </section>
+                  <div className="saas-management-split">
+                    <section className="saas-card">
+                      <h2>Add existing account</h2>
+                      <p>Use an existing, verified account email. Current organization members can be assigned access to another store; new members sign in with their own password.</p>
+                      <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
+                        action: "team.add", ...memberForm,
+                      })}>
+                        <label>Account email<input required type="email" value={memberForm.email} onChange={(event) => setMemberForm({ ...memberForm, email: event.target.value })} /></label>
+                        <label>Store<select required value={memberForm.storeId} onChange={(event) => setMemberForm({ ...memberForm, storeId: event.target.value })}>
+                          {data.stores.filter((store) => store.status === "active").map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
+                        </select></label>
+                        <label>Role<select required value={memberForm.roleId} onChange={(event) => setMemberForm({ ...memberForm, roleId: event.target.value })}>
+                          {data.roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                        </select></label>
+                        {memberLimitReached && <p className="saas-plan-limit-note">Your current plan has reached its team member limit.</p>}
+                        <button className="button primary" disabled={busy || !data.roles.length || memberLimitReached}>Add member</button>
+                      </form>
+                    </section>
+                    <section className="saas-card">
+                      <h2>{editingRoleId ? "Edit role permissions" : "Create role"}</h2>
+                      <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
+                        action: editingRoleId ? "role.update-permissions" : "role.create",
+                        ...(editingRoleId ? { roleId: editingRoleId } : {}),
+                        name: roleForm.name,
+                        description: roleForm.description,
+                        permissions: roleForm.permissions,
+                      })}>
+                        {editingRoleId && <label>Role<select value={editingRoleId} onChange={(event) => {
+                          const role = data.roles.find((candidate) => String(candidate.id) === event.target.value);
+                          setEditingRoleId(event.target.value);
+                          if (role) setRoleForm({ name: role.name, description: role.description ?? "", permissions: role.permissions });
+                        }}>{data.roles.filter((role) => role.name.toLowerCase() !== "owner").map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>}
+                        <label>Role name<input required maxLength={80} value={roleForm.name} onChange={(event) => setRoleForm({ ...roleForm, name: event.target.value })} /></label>
+                        <label>Description<input value={roleForm.description} onChange={(event) => setRoleForm({ ...roleForm, description: event.target.value })} /></label>
+                        <fieldset className="saas-permission-options">
+                          <legend>Permissions you can grant</legend>
+                          {data.permissions.filter((permission) => user.organizationPermissions.includes(permission.key)).map((permission) => (
+                            <label key={permission.key}>
+                              <input type="checkbox" checked={roleForm.permissions.includes(permission.key)} onChange={(event) => setRoleForm((current) => ({
+                                ...current,
+                                permissions: event.target.checked
+                                  ? [...current.permissions, permission.key]
+                                  : current.permissions.filter((key) => key !== permission.key),
+                              }))} />
+                              <span><strong>{permission.key}</strong><small>{permission.description}</small></span>
+                            </label>
+                          ))}
+                        </fieldset>
+                        <button className="button primary" disabled={busy}>{editingRoleId ? "Save permissions" : "Create role"}</button>
+                        {!editingRoleId && <button type="button" className="button" onClick={() => {
+                          const role = data.roles.find((candidate) => candidate.name.toLowerCase() !== "owner");
+                          if (!role) return setError("Create a custom role before editing role permissions.");
+                          setEditingRoleId(String(role.id));
+                          setRoleForm({ name: role.name, description: role.description ?? "", permissions: role.permissions });
+                        }}>Edit existing role</button>}
+                        {editingRoleId && <button type="button" className="button" onClick={() => {
+                          setEditingRoleId("");
+                          setRoleForm({ name: "", description: "", permissions: [] });
+                        }}>Create a new role instead</button>}
+                      </form>
+                    </section>
+                  </div>
+                </>
+              ) : <section className="saas-card"><p>You need organization-wide team management access to change member roles and permissions.</p></section>}
+            </div>
+          )}
+
+          {mode === "settings" && (
+            <section className="saas-card saas-settings-card">
+              {canManageOrganization ? (
+                <>
+                  <div className="saas-section-heading"><div><span className="muted">ORGANIZATION</span><h2>Business profile</h2></div></div>
+                  <form className="saas-admin-form saas-settings-form" onSubmit={(event) => void submitAction(event, {
+                    action: "settings.update", ...organizationForm,
+                  })}>
+                    <label>Business name<input required maxLength={120} value={organizationForm.name} onChange={(event) => setOrganizationForm({ ...organizationForm, name: event.target.value })} /></label>
+                    <label>Business category<select value={organizationForm.category} onChange={(event) => setOrganizationForm({ ...organizationForm, category: event.target.value })}>
+                      {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </select></label>
+                    <label>Default currency<select required value={organizationForm.currency} onChange={(event) => setOrganizationForm({ ...organizationForm, currency: event.target.value })}>
+                      {!saasCurrencies.some(([code]) => code === organizationForm.currency) && <option value={organizationForm.currency}>{organizationForm.currency}</option>}
+                      {saasCurrencies.map(([code, currencyName]) => <option key={code} value={code}>{code} · {currencyName}</option>)}
+                    </select></label>
+                    <label>Time zone<input required value={organizationForm.timezone} onChange={(event) => setOrganizationForm({ ...organizationForm, timezone: event.target.value })} /></label>
+                    <button className="button primary" disabled={busy}>Save business settings</button>
+                  </form>
+                </>
+              ) : <p>You need organization-wide store management access to change business settings.</p>}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,760 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import type { SaasUser } from "@/lib/saas-auth";
+
+type PlanFeature = { key: string; enabled: boolean; limit: number | string | null };
+type BillingPrice = { id?: number; stripePriceId: string; currency: string; interval: "month" | "year"; active: boolean };
+type Plan = {
+  id: number | string;
+  key: string;
+  name: string;
+  active: boolean;
+  sort_order: number;
+  features: PlanFeature[];
+  prices: BillingPrice[];
+};
+type Tenant = {
+  id: number | string;
+  name: string;
+  slug: string;
+  business_category: string;
+  default_currency: string;
+  timezone: string;
+  organization_status: string;
+  created_at: string;
+  owner_user_id: number | string;
+  owner_name: string;
+  owner_email: string;
+  subscription_id: number | string | null;
+  subscription_status: string | null;
+  plan_id: number | string | null;
+  plan_key: string | null;
+  plan_name: string | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  member_count: number | string;
+  store_count: number | string;
+  product_count: number | string;
+  movement_count: number | string;
+};
+type PlatformUser = {
+  id: number | string;
+  name: string;
+  email: string;
+  email_verified_at: string | null;
+  created_at: string;
+  active_membership_count: number | string;
+  organizations: Array<{
+    organizationId: number | string;
+    organizationName: string;
+    organizationSlug: string;
+    membershipStatus: string;
+    isOwner: boolean;
+  }>;
+};
+type AdminData = {
+  metrics: Record<string, string | number>;
+  tenants: Tenant[];
+  plans: Plan[];
+  users: PlatformUser[];
+  activity: Array<Record<string, unknown>>;
+  webhookEvents: Array<Record<string, unknown>>;
+};
+
+type AdminPanel = "overview" | "tenants" | "subscriptions" | "plans" | "users" | "activity";
+
+const adminNavigation: Array<{ id: AdminPanel; title: string; icon: string; group: string }> = [
+  { id: "overview", title: "Overview", icon: "⌂", group: "Platform" },
+  { id: "tenants", title: "Tenants", icon: "▣", group: "Platform" },
+  { id: "subscriptions", title: "Subscriptions & billing", icon: "＄", group: "Commerce" },
+  { id: "plans", title: "Plans & pricing", icon: "◇", group: "Commerce" },
+  { id: "users", title: "Users", icon: "♙", group: "Manage" },
+  { id: "activity", title: "Activity & audit", icon: "◷", group: "Manage" },
+];
+
+const featureLabels: Record<string, string> = {
+  stores: "Stores",
+  members: "Team members",
+  products: "Products",
+  locations: "Locations",
+  barcode_scanning: "Barcode scanning",
+  public_store: "Public storefront",
+};
+const subscriptionStatuses = [
+  "trialing", "active", "past_due", "unpaid", "canceled", "incomplete", "incomplete_expired", "paused",
+];
+const emptyPlan = (): Omit<Plan, "id"> => ({
+  key: "",
+  name: "",
+  active: true,
+  sort_order: 10,
+  features: Object.keys(featureLabels).map((key) => ({
+    key,
+    enabled: !["barcode_scanning", "public_store"].includes(key),
+    limit: null,
+  })),
+  prices: [],
+});
+
+function dateTimeLocal(value: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function displayDate(value: unknown) {
+  if (typeof value !== "string") return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function displayNumber(value: unknown) {
+  return new Intl.NumberFormat().format(Number(value ?? 0));
+}
+
+export function SaasSuperAdmin({ user }: { user: SaasUser }) {
+  const router = useRouter();
+  const [data, setData] = useState<AdminData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [tenantSearch, setTenantSearch] = useState("");
+  const [userSearch, setUserSearch] = useState("");
+  const [selectedTenantId, setSelectedTenantId] = useState("");
+  const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [tenantStatus, setTenantStatus] = useState("active");
+  const [subscriptionForm, setSubscriptionForm] = useState({
+    planId: "",
+    status: "trialing",
+    currentPeriodEnd: "",
+    cancelAtPeriodEnd: false,
+  });
+  const [planForm, setPlanForm] = useState(emptyPlan());
+  const [editingPlanId, setEditingPlanId] = useState("");
+  const [activePanel, setActivePanel] = useState<AdminPanel>("overview");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/saas/super-admin", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load platform administration.");
+      const next = result as AdminData;
+      setData(next);
+      setSelectedTenantId((current) =>
+        current && next.tenants.some((tenant) => String(tenant.id) === current)
+          ? current
+          : String(next.tenants[0]?.id ?? "")
+      );
+      setSelectedPlanId((current) =>
+        current && next.plans.some((plan) => String(plan.id) === current)
+          ? current
+          : String(next.plans[0]?.id ?? "")
+      );
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load platform administration.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadData(); }, [loadData]);
+
+  const tenants = data?.tenants ?? [];
+  const plans = data?.plans ?? [];
+  const selectedPlan = plans.find((plan) => String(plan.id) === selectedPlanId) ?? null;
+  const filteredTenants = useMemo(() => {
+    const search = tenantSearch.trim().toLocaleLowerCase();
+    if (!search) return tenants;
+    return tenants.filter((tenant) => [
+      tenant.name, tenant.slug, tenant.owner_name, tenant.owner_email,
+      tenant.plan_name ?? "", tenant.subscription_status ?? "", tenant.organization_status,
+    ].some((value) => value.toLocaleLowerCase().includes(search)));
+  }, [tenantSearch, tenants]);
+  const filteredUsers = useMemo(() => {
+    const search = userSearch.trim().toLocaleLowerCase();
+    const users = data?.users ?? [];
+    if (!search) return users;
+    return users.filter((platformUser) => [
+      platformUser.name,
+      platformUser.email,
+      ...platformUser.organizations.flatMap((organization) => [
+        organization.organizationName,
+        organization.organizationSlug,
+        organization.membershipStatus,
+      ]),
+    ].some((value) => value.toLocaleLowerCase().includes(search)));
+  }, [data?.users, userSearch]);
+  const visibleTenants = activePanel === "subscriptions"
+    ? filteredTenants.filter((tenant) => tenant.subscription_id)
+    : filteredTenants;
+  const selectedTenant = activePanel === "subscriptions"
+    ? visibleTenants.find((tenant) => String(tenant.id) === selectedTenantId) ?? visibleTenants[0] ?? null
+    : tenants.find((tenant) => String(tenant.id) === selectedTenantId) ?? null;
+
+  useEffect(() => {
+    if (activePanel !== "subscriptions" || !visibleTenants.length ||
+        visibleTenants.some((tenant) => String(tenant.id) === selectedTenantId)) return;
+    setSelectedTenantId(String(visibleTenants[0].id));
+  }, [activePanel, selectedTenantId, visibleTenants]);
+
+  useEffect(() => {
+    if (!selectedTenant) return;
+    setTenantStatus(selectedTenant.organization_status);
+    setSubscriptionForm({
+      planId: String(selectedTenant.plan_id ?? plans.find((plan) => plan.active)?.id ?? ""),
+      status: selectedTenant.subscription_status ?? "incomplete",
+      currentPeriodEnd: dateTimeLocal(selectedTenant.current_period_end),
+      cancelAtPeriodEnd: selectedTenant.cancel_at_period_end,
+    });
+  }, [selectedTenant, plans]);
+
+  useEffect(() => {
+    if (editingPlanId || !selectedPlan) return;
+    setPlanForm({
+      ...selectedPlan,
+      sort_order: Number(selectedPlan.sort_order),
+      features: Object.keys(featureLabels).map((key) => {
+        const feature = selectedPlan.features.find((item) => item.key === key);
+        return feature ?? { key, enabled: false, limit: null };
+      }),
+      prices: selectedPlan.prices.map((price) => ({ ...price })),
+    });
+  }, [editingPlanId, selectedPlan]);
+
+  async function submitAction(event: FormEvent<HTMLFormElement>, payload: Record<string, unknown>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/saas/super-admin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save this platform change.");
+      setNotice(result.message || "Platform settings saved.");
+      if (payload.action === "plan.save" && result.planId) {
+        setEditingPlanId("");
+        setSelectedPlanId(String(result.planId));
+      }
+      await loadData();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not save this platform change.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function editPlan(plan: Plan) {
+    setEditingPlanId(String(plan.id));
+    setSelectedPlanId(String(plan.id));
+    setPlanForm({
+      ...plan,
+      sort_order: Number(plan.sort_order),
+      features: Object.keys(featureLabels).map((key) =>
+        plan.features.find((feature) => feature.key === key) ?? { key, enabled: false, limit: null }
+      ),
+      prices: plan.prices.map((price) => ({ ...price })),
+    });
+  }
+
+  function startNewPlan() {
+    setSelectedPlanId("");
+    setEditingPlanId("new");
+    setPlanForm(emptyPlan());
+  }
+
+  async function signOut() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/saas/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Could not sign out. Please try again.");
+      router.replace("/saas/login");
+      router.refresh();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not sign out.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const activeNavigation = adminNavigation.find((item) => item.id === activePanel);
+
+  const metrics = [
+    ["Tenants", data?.metrics.organizations],
+    ["Active tenants", data?.metrics.active_organizations],
+    ["Accounts", data?.metrics.users],
+    ["Stores", data?.metrics.stores],
+    ["Active / trial subscriptions", data?.metrics.paying_or_trialing],
+    ["Payment attention", data?.metrics.payment_attention],
+    ["Canceled subscriptions", data?.metrics.canceled_subscriptions],
+    ["Pending webhooks", data?.metrics.pending_webhooks],
+  ];
+
+  return (
+    <main className={`platform-admin-app${sidebarOpen ? " sidebar-open" : ""}`}>
+      <header className="platform-admin-topbar">
+        <button
+          type="button"
+          className="platform-admin-menu-button"
+          aria-label="Toggle platform navigation"
+          aria-expanded={sidebarOpen}
+          onClick={() => setSidebarOpen((open) => !open)}
+        >
+          ☰
+        </button>
+        <div className="platform-admin-topbar-title">
+          <strong>{activeNavigation?.title ?? "Overview"}</strong>
+          <span>Platform administration</span>
+        </div>
+        <div>
+          <span className="platform-admin-identity">{user.name} · {user.email}</span>
+          <Link className="button" href="/saas">Tenant workspace</Link>
+        </div>
+      </header>
+      <button type="button" className="platform-admin-sidebar-backdrop" aria-label="Close platform navigation" onClick={() => setSidebarOpen(false)} />
+      <div className="platform-admin-body">
+        <aside className="platform-admin-sidebar">
+          <Link href="/platform-admin" className="platform-admin-brand">
+            <span aria-hidden="true">◆</span>
+            <span><strong>SHUMBURO</strong><small>PLATFORM ADMIN</small></span>
+          </Link>
+          {(["Platform", "Commerce", "Manage"] as const).map((group) => (
+            <div className="platform-admin-nav-group" key={group}>
+              <span>{group}</span>
+              <nav aria-label={`${group} administration`}>
+                {adminNavigation.filter((item) => item.group === group).map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className={activePanel === item.id ? "active" : ""}
+                    aria-current={activePanel === item.id ? "page" : undefined}
+                    onClick={() => {
+                      setActivePanel(item.id);
+                      setSidebarOpen(false);
+                    }}
+                  >
+                    <span aria-hidden="true">{item.icon}</span>
+                    {item.title}
+                    {item.id === "subscriptions" && Number(data?.metrics.payment_attention ?? 0) > 0 && (
+                      <b>{displayNumber(data?.metrics.payment_attention)}</b>
+                    )}
+                  </button>
+                ))}
+              </nav>
+            </div>
+          ))}
+          <div className="platform-admin-sidebar-footer">
+            <span className="platform-admin-admin-avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+            <span><strong>{user.name}</strong><small>Super Admin</small></span>
+            <button type="button" className="platform-admin-signout" disabled={busy} onClick={() => void signOut()}>Sign out</button>
+          </div>
+        </aside>
+        <div className="platform-admin-content saas-super-admin">
+        <header className="platform-admin-heading">
+          <div>
+            <span className="muted">PLATFORM ADMINISTRATION</span>
+            <h1>{activeNavigation?.title ?? "Overview"}</h1>
+            <p>{activePanel === "overview"
+              ? "Platform health, tenant growth, billing attention, and recent activity."
+              : activePanel === "tenants"
+                ? "Review tenant profiles, usage, owners, and access status."
+                : activePanel === "subscriptions"
+                  ? "Monitor billing state, subscription periods, and payment follow-up."
+                  : activePanel === "plans"
+                    ? "Manage platform plans, entitlements, and Stripe price mappings."
+                    : activePanel === "users"
+                      ? "Search platform accounts and manage tenant membership access."
+                      : "Review platform administrator actions and billing events."}</p>
+          </div>
+          <button type="button" className="button" onClick={() => void loadData()}>Refresh</button>
+        </header>
+      {notice && <div className="notice success" role="status">{notice}</div>}
+      {error && <div className="notice error" role="alert">{error}</div>}
+      {loading ? <section className="saas-card"><p>Loading platform data…</p></section> : data && (
+        <>
+          {activePanel === "overview" && (
+            <section className="platform-admin-overview">
+              <div className="saas-admin-metrics">
+                {metrics.map(([label, value]) => (
+                  <article className="saas-card" key={label}>
+                    <span className="muted">{label}</span>
+                    <strong>{displayNumber(value)}</strong>
+                  </article>
+                ))}
+              </div>
+              <div className="platform-admin-overview-grid">
+                <section className="saas-card">
+                  <div className="saas-section-heading">
+                    <div><span className="muted">BILLING HEALTH</span><h2>Needs attention</h2></div>
+                    <button type="button" className="text-button" onClick={() => setActivePanel("subscriptions")}>View billing</button>
+                  </div>
+                  <div className="saas-table-wrap"><table className="saas-table">
+                    <thead><tr><th>Tenant</th><th>Plan</th><th>Subscription</th><th>Owner</th></tr></thead>
+                    <tbody>{tenants.filter((tenant) => ["past_due", "unpaid", "incomplete", "incomplete_expired"].includes(tenant.subscription_status ?? "")).slice(0, 8).map((tenant) => (
+                      <tr key={tenant.id}>
+                        <td>{tenant.name}</td><td>{tenant.plan_name ?? "—"}</td>
+                        <td><span className={`saas-admin-status ${tenant.subscription_status}`}>{tenant.subscription_status?.replaceAll("_", " ")}</span></td>
+                        <td>{tenant.owner_email}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>
+                  {!tenants.some((tenant) => ["past_due", "unpaid", "incomplete", "incomplete_expired"].includes(tenant.subscription_status ?? "")) && (
+                    <div className="saas-empty-state"><strong>No subscriptions currently need attention</strong></div>
+                  )}
+                </section>
+                <section className="saas-card">
+                  <div className="saas-section-heading">
+                    <div><span className="muted">TENANT GROWTH</span><h2>Recently created tenants</h2></div>
+                    <button type="button" className="text-button" onClick={() => setActivePanel("tenants")}>View all</button>
+                  </div>
+                  <div className="platform-admin-recent-list">
+                    {tenants.slice(0, 6).map((tenant) => (
+                      <button type="button" key={tenant.id} onClick={() => {
+                        setSelectedTenantId(String(tenant.id));
+                        setActivePanel("tenants");
+                      }}>
+                        <span className="saas-catalog-product-mark">{tenant.name.slice(0, 1).toUpperCase()}</span>
+                        <span><strong>{tenant.name}</strong><small>{tenant.owner_email} · {displayDate(tenant.created_at)}</small></span>
+                        <b>{tenant.plan_name ?? "No plan"}</b>
+                      </button>
+                    ))}
+                    {!tenants.length && <div className="saas-empty-state"><strong>No tenants registered</strong></div>}
+                  </div>
+                </section>
+                <section className="saas-card">
+                  <div className="saas-section-heading">
+                    <div><span className="muted">PLATFORM ACTIVITY</span><h2>Latest admin actions</h2></div>
+                    <button type="button" className="text-button" onClick={() => setActivePanel("activity")}>Audit log</button>
+                  </div>
+                  <div className="platform-admin-recent-list">
+                    {data.activity.slice(0, 6).map((event) => (
+                      <div className="platform-admin-activity-row" key={String(event.id)}>
+                        <span className="platform-admin-activity-dot" />
+                        <span><strong>{String(event.action)}</strong><small>{String(event.actor_name ?? "System")} · {displayDate(event.created_at)}</small></span>
+                      </div>
+                    ))}
+                    {!data.activity.length && <div className="saas-empty-state"><strong>No admin activity yet</strong></div>}
+                  </div>
+                </section>
+                <section className="saas-card">
+                  <div className="saas-section-heading">
+                    <div><span className="muted">ACCOUNTS</span><h2>User activity</h2></div>
+                    <button type="button" className="text-button" onClick={() => setActivePanel("users")}>Manage users</button>
+                  </div>
+                  <div className="platform-admin-user-stats">
+                    <span><strong>{displayNumber(data.metrics.users)}</strong><small>Total accounts</small></span>
+                    <span><strong>{displayNumber(data.users.filter((platformUser) => platformUser.email_verified_at).length)}</strong><small>Verified emails</small></span>
+                    <span><strong>{displayNumber(data.users.filter((platformUser) => !platformUser.email_verified_at).length)}</strong><small>Awaiting verification</small></span>
+                  </div>
+                </section>
+              </div>
+              <p className="saas-admin-warning">Billing in this console displays stored subscription and webhook state. It does not charge cards, issue refunds, or synchronize subscription changes with Stripe yet.</p>
+            </section>
+          )}
+
+          {(activePanel === "tenants" || activePanel === "subscriptions") && (
+            <section className="saas-super-admin-tenants">
+              <div className="saas-card saas-admin-tenant-list">
+                <div className="saas-panel-heading">
+                  <strong>{activePanel === "subscriptions" ? "Subscriptions" : "Tenants"}</strong>
+                  <span>{visibleTenants.length} / {tenants.length}</span>
+                </div>
+                <label className="search-field saas-admin-search">
+                  <span aria-hidden="true">⌕</span>
+                  <input type="search" aria-label={activePanel === "subscriptions" ? "Search subscriptions" : "Search tenants"} placeholder="Search tenant, owner, plan…" value={tenantSearch} onChange={(event) => setTenantSearch(event.target.value)} />
+                </label>
+                <div className="saas-admin-tenant-scroll">
+                  {visibleTenants.map((tenant) => (
+                    <button
+                      type="button"
+                      key={tenant.id}
+                      className={`saas-admin-tenant-row${String(tenant.id) === selectedTenantId ? " selected" : ""}`}
+                      onClick={() => setSelectedTenantId(String(tenant.id))}
+                    >
+                      <span className="saas-catalog-product-mark">{tenant.name.slice(0, 1).toUpperCase()}</span>
+                      <span className="saas-admin-tenant-copy">
+                        <strong>{tenant.name}</strong>
+                        <small>{tenant.owner_email}</small>
+                        <small>{tenant.plan_name ?? "No plan"} · {tenant.subscription_status ?? "No subscription"}</small>
+                      </span>
+                      <span className={`saas-admin-status ${tenant.organization_status}`}>{tenant.organization_status}</span>
+                    </button>
+                  ))}
+                  {!visibleTenants.length && <div className="saas-empty-state"><strong>{activePanel === "subscriptions" && !filteredTenants.length ? "No matching subscriptions" : activePanel === "subscriptions" ? "No subscriptions configured" : "No matching tenants"}</strong></div>}
+                </div>
+              </div>
+              <div className="saas-admin-tenant-details">
+                {selectedTenant ? (
+                  <>
+                    <section className="saas-card">
+                      <div className="saas-section-heading">
+                        <div><span className="muted">TENANT #{selectedTenant.id}</span><h2>{selectedTenant.name}</h2><small>{selectedTenant.slug} · {selectedTenant.business_category}</small></div>
+                        <span className={`saas-admin-status ${selectedTenant.organization_status}`}>{selectedTenant.organization_status}</span>
+                      </div>
+                      <div className="saas-tenant-usage">
+                        <span>Owner<strong>{selectedTenant.owner_name}</strong><small>{selectedTenant.owner_email}</small></span>
+                        <span>Members<strong>{displayNumber(selectedTenant.member_count)}</strong></span>
+                        <span>Stores<strong>{displayNumber(selectedTenant.store_count)}</strong></span>
+                        <span>Products<strong>{displayNumber(selectedTenant.product_count)}</strong></span>
+                        <span>Movements (30d)<strong>{displayNumber(selectedTenant.movement_count)}</strong></span>
+                        <span>Created<strong>{displayDate(selectedTenant.created_at)}</strong></span>
+                      </div>
+                      {activePanel === "tenants" && <form className="saas-admin-form saas-admin-inline-form" onSubmit={(event) => void submitAction(event, {
+                        action: "tenant.update", organizationId: selectedTenant.id, status: tenantStatus,
+                      })}>
+                        <label>Tenant status<select value={tenantStatus} onChange={(event) => setTenantStatus(event.target.value)}>
+                          <option value="active">Active</option><option value="suspended">Suspended</option><option value="closed">Closed</option>
+                        </select></label>
+                        <button className="button" disabled={busy || tenantStatus === selectedTenant.organization_status}>Save tenant status</button>
+                      </form>}
+                    </section>
+                    {activePanel === "subscriptions" && <section className="saas-card">
+                      <div className="saas-section-heading"><div><span className="muted">SUBSCRIPTION</span><h2>{selectedTenant.plan_name ?? "No plan"} · {selectedTenant.subscription_status ?? "Not configured"}</h2></div></div>
+                      <div className="saas-subscription-meta">
+                        <span>Stripe customer<strong>{selectedTenant.stripe_customer_id ?? "Not linked"}</strong></span>
+                        <span>Stripe subscription<strong>{selectedTenant.stripe_subscription_id ?? "Not linked"}</strong></span>
+                        <span>Period end<strong>{displayDate(selectedTenant.current_period_end)}</strong></span>
+                      </div>
+                      <form className="saas-admin-form saas-admin-inline-form" onSubmit={(event) => void submitAction(event, {
+                        action: "subscription.update",
+                        organizationId: selectedTenant.id,
+                        ...subscriptionForm,
+                        currentPeriodEnd: subscriptionForm.currentPeriodEnd
+                          ? new Date(subscriptionForm.currentPeriodEnd).toISOString()
+                          : "",
+                      })}>
+                        <label>Plan<select required value={subscriptionForm.planId} onChange={(event) => setSubscriptionForm({ ...subscriptionForm, planId: event.target.value })}>
+                          {plans.map((plan) => <option key={plan.id} value={plan.id} disabled={!plan.active}>{plan.name}{plan.active ? "" : " (inactive)"}</option>)}
+                        </select></label>
+                        <label>Status<select value={subscriptionForm.status} onChange={(event) => setSubscriptionForm({ ...subscriptionForm, status: event.target.value })}>
+                          {subscriptionStatuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
+                        </select></label>
+                        <label>Period end<input type="datetime-local" value={subscriptionForm.currentPeriodEnd} onChange={(event) => setSubscriptionForm({ ...subscriptionForm, currentPeriodEnd: event.target.value })} /></label>
+                        <label className="saas-admin-checkbox"><input type="checkbox" checked={subscriptionForm.cancelAtPeriodEnd} onChange={(event) => setSubscriptionForm({ ...subscriptionForm, cancelAtPeriodEnd: event.target.checked })} />Cancel at period end</label>
+                        <button className="button primary" disabled={busy || !plans.some((plan) => String(plan.id) === subscriptionForm.planId && plan.active)}>Save subscription record</button>
+                      </form>
+                      <p className="saas-admin-warning">Administrative record only: Stripe checkout, invoicing, refunds, and webhook-driven synchronization are not connected in this build.</p>
+                    </section>}
+                  </>
+                ) : <section className="saas-card saas-empty-state"><strong>{visibleTenants.length ? "Select a tenant" : activePanel === "subscriptions" ? "No subscription selected" : "No tenant selected"}</strong></section>}
+              </div>
+            </section>
+          )}
+
+          {activePanel === "users" && (
+            <section className="saas-card saas-admin-users">
+              <div className="saas-section-heading">
+                <div><span className="muted">PLATFORM ACCOUNTS</span><h2>Users and tenant access</h2></div>
+                <span>{filteredUsers.length} / {data.users.length} users</span>
+              </div>
+              <label className="search-field saas-admin-search">
+                <span aria-hidden="true">⌕</span>
+                <input type="search" aria-label="Search users" placeholder="Search name, email, tenant…" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} />
+              </label>
+              {!filteredUsers.length ? (
+                <div className="saas-empty-state"><strong>{data.users.length ? "No matching users" : "No user accounts found"}</strong></div>
+              ) : (
+                <div className="saas-admin-user-list">
+                  {filteredUsers.map((platformUser) => (
+                    <article className="saas-admin-user-card" key={platformUser.id}>
+                      <div className="saas-admin-user-heading">
+                        <span className="saas-catalog-product-mark">{platformUser.name.slice(0, 1).toUpperCase()}</span>
+                        <span><strong>{platformUser.name}</strong><small>{platformUser.email}</small></span>
+                        <span className={`saas-admin-status ${platformUser.email_verified_at ? "active" : "suspended"}`}>
+                          {platformUser.email_verified_at ? "Verified" : "Unverified"}
+                        </span>
+                      </div>
+                      <div className="saas-admin-user-meta">
+                        <span>Joined<strong>{displayDate(platformUser.created_at)}</strong></span>
+                        <span>Active memberships<strong>{displayNumber(platformUser.active_membership_count)}</strong></span>
+                      </div>
+                      <div className="saas-admin-user-organizations">
+                        <strong>Tenant memberships</strong>
+                        {!platformUser.organizations.length ? (
+                          <span className="saas-admin-user-empty">No tenant memberships</span>
+                        ) : platformUser.organizations.map((organization) => (
+                          <form
+                            className="saas-admin-membership-row"
+                            key={organization.organizationId}
+                            onSubmit={(event) => void submitAction(event, {
+                              action: "user.membership.update",
+                              userId: platformUser.id,
+                              organizationId: organization.organizationId,
+                              status: organization.membershipStatus === "active" ? "suspended" : "active",
+                            })}
+                          >
+                            <span><strong>{organization.organizationName}</strong><small>{organization.organizationSlug}</small></span>
+                            <span className={`saas-admin-status ${organization.membershipStatus}`}>
+                              {organization.membershipStatus}
+                            </span>
+                            {organization.isOwner ? (
+                              <span className="saas-admin-owner-label">Owner</span>
+                            ) : (
+                              <button
+                                type="submit"
+                                className={`button${organization.membershipStatus === "active" ? "" : " primary"}`}
+                                disabled={busy || !["active", "suspended"].includes(organization.membershipStatus)}
+                              >
+                                {organization.membershipStatus === "active" ? "Suspend access" : "Reactivate"}
+                              </button>
+                            )}
+                          </form>
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activePanel === "plans" && (
+            <section className="saas-admin-plans">
+              <div className="saas-card saas-admin-plan-list">
+                <div className="saas-panel-heading"><strong>Plans</strong><button type="button" className="text-button" onClick={startNewPlan}>+ New plan</button></div>
+                {plans.map((plan) => (
+                  <button
+                    type="button"
+                    key={plan.id}
+                    className={`saas-admin-plan-row${String(plan.id) === selectedPlanId ? " selected" : ""}`}
+                    onClick={() => { setEditingPlanId(""); setSelectedPlanId(String(plan.id)); }}
+                  >
+                    <span><strong>{plan.name}</strong><small>{plan.key}</small></span>
+                    <span className={`saas-admin-status ${plan.active ? "active" : "suspended"}`}>{plan.active ? "Active" : "Inactive"}</span>
+                    <span>{plan.prices.filter((price) => price.active).length} price mappings</span>
+                    <span className="text-button" onClick={(event) => { event.stopPropagation(); editPlan(plan); }}>Edit</span>
+                  </button>
+                ))}
+              </div>
+              <section className="saas-card saas-admin-plan-editor">
+                <div className="saas-section-heading"><div><span className="muted">PLAN CONFIGURATION</span><h2>{editingPlanId === "new" ? "Create plan" : editingPlanId ? "Edit plan" : selectedPlan?.name ?? "Select a plan"}</h2></div></div>
+                {editingPlanId || selectedPlan ? (
+                  <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
+                    action: "plan.save",
+                    ...(editingPlanId && editingPlanId !== "new" ? { planId: editingPlanId } : {}),
+                    key: planForm.key,
+                    name: planForm.name,
+                    active: planForm.active,
+                    sortOrder: planForm.sort_order,
+                    features: planForm.features.map((feature) => ({
+                      ...feature,
+                      limit: feature.limit === "" ? null : feature.limit,
+                    })),
+                    prices: planForm.prices,
+                  })}>
+                    <div className="saas-admin-form-grid">
+                      <label>Plan key<input required pattern="[a-z0-9][a-z0-9_-]{1,39}" value={planForm.key} onChange={(event) => setPlanForm({ ...planForm, key: event.target.value.toLowerCase() })} /></label>
+                      <label>Display name<input required maxLength={100} value={planForm.name} onChange={(event) => setPlanForm({ ...planForm, name: event.target.value })} /></label>
+                      <label>Sort order<input required type="number" min="0" max="32767" value={planForm.sort_order} onChange={(event) => setPlanForm({ ...planForm, sort_order: Number(event.target.value) })} /></label>
+                      <label className="saas-admin-checkbox"><input type="checkbox" checked={planForm.active} onChange={(event) => setPlanForm({ ...planForm, active: event.target.checked })} />Plan is active</label>
+                    </div>
+                    <fieldset className="saas-plan-feature-editor">
+                      <legend>Features and limits</legend>
+                      <div className="saas-plan-feature-head"><span>Feature</span><span>Enabled</span><span>Limit (blank = unlimited)</span></div>
+                      {planForm.features.map((feature, index) => (
+                        <div className={`saas-plan-feature-row${["barcode_scanning", "public_store"].includes(feature.key) ? " saas-plan-feature-toggle" : ""}`} key={feature.key}>
+                          <strong>{featureLabels[feature.key] ?? feature.key}</strong>
+                          <input aria-label={`${feature.key} enabled`} type="checkbox" checked={feature.enabled} onChange={(event) => setPlanForm((current) => ({
+                            ...current,
+                            features: current.features.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: event.target.checked } : item),
+                          }))} />
+                          {["barcode_scanning", "public_store"].includes(feature.key)
+                            ? <span>{feature.enabled ? "Included" : "Not included"}</span>
+                            : <input aria-label={`${feature.key} limit`} type="number" min="1" value={feature.limit ?? ""} onChange={(event) => setPlanForm((current) => ({
+                              ...current,
+                              features: current.features.map((item, itemIndex) => itemIndex === index ? { ...item, limit: event.target.value } : item),
+                            }))} placeholder="Unlimited" />}
+                        </div>
+                      ))}
+                    </fieldset>
+                    <div className="saas-admin-price-editor">
+                      <div className="saas-panel-heading"><strong>Stripe price mappings</strong><button type="button" className="text-button" onClick={() => setPlanForm((current) => ({
+                        ...current,
+                        prices: [...current.prices, { stripePriceId: "", currency: "USD", interval: "month", active: true }],
+                      }))}>+ Add price</button></div>
+                      {planForm.prices.map((price, index) => (
+                        <div className="saas-plan-price-row" key={`${price.id ?? "new"}-${index}`}>
+                          <label>Stripe price ID<input value={price.stripePriceId} placeholder="price_…" onChange={(event) => setPlanForm((current) => ({
+                            ...current, prices: current.prices.map((item, itemIndex) => itemIndex === index ? { ...item, stripePriceId: event.target.value } : item),
+                          }))} /></label>
+                          <label>Currency<input maxLength={3} value={price.currency} onChange={(event) => setPlanForm((current) => ({
+                            ...current, prices: current.prices.map((item, itemIndex) => itemIndex === index ? { ...item, currency: event.target.value.toUpperCase() } : item),
+                          }))} /></label>
+                          <label>Interval<select value={price.interval} onChange={(event) => setPlanForm((current) => ({
+                            ...current, prices: current.prices.map((item, itemIndex) => itemIndex === index ? { ...item, interval: event.target.value as "month" | "year" } : item),
+                          }))}><option value="month">Monthly</option><option value="year">Yearly</option></select></label>
+                          <button type="button" className="text-button danger-text" onClick={() => setPlanForm((current) => ({
+                            ...current, prices: current.prices.filter((_, itemIndex) => itemIndex !== index),
+                          }))}>Remove</button>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="saas-admin-warning">Price IDs are mappings only. Adding them here does not create products or prices in Stripe.</p>
+                    <div className="saas-admin-actions">
+                      <button className="button primary" disabled={busy}>{busy ? "Saving…" : "Save plan"}</button>
+                      <button type="button" className="button" onClick={() => { setEditingPlanId(""); setPlanForm(selectedPlan ? { ...selectedPlan, features: [...selectedPlan.features], prices: [...selectedPlan.prices] } : emptyPlan()); }}>Cancel edits</button>
+                    </div>
+                  </form>
+                ) : <div className="saas-empty-state"><strong>Select a plan to edit</strong></div>}
+              </section>
+            </section>
+          )}
+
+          {activePanel === "activity" && (
+            <section className="saas-management-stack">
+              <div className="saas-card">
+                <div className="saas-section-heading"><div><span className="muted">ADMIN AUDIT LOG</span><h2>Recent platform changes</h2></div><span>{data.activity.length} events</span></div>
+                {!data.activity.length ? <div className="saas-empty-state"><strong>No platform changes recorded</strong><span>Administrative changes will be audited here.</span></div> : (
+                  <div className="saas-table-wrap"><table className="saas-table">
+                    <thead><tr><th>Action</th><th>Resource</th><th>Admin</th><th>Details</th><th>Date</th></tr></thead>
+                    <tbody>{data.activity.map((event) => (
+                      <tr key={String(event.id)}>
+                        <td>{String(event.action)}</td>
+                        <td>{String(event.resource_type)} #{String(event.resource_id)}</td>
+                        <td>{String(event.actor_name ?? "System")}</td>
+                        <td><code>{JSON.stringify(event.metadata ?? {})}</code></td>
+                        <td>{displayDate(event.created_at)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>
+                )}
+              </div>
+              <div className="saas-card">
+                <div className="saas-section-heading"><div><span className="muted">STRIPE WEBHOOKS</span><h2>Recent webhook events</h2></div><span>{data.webhookEvents.length} events</span></div>
+                {!data.webhookEvents.length ? <div className="saas-empty-state"><strong>No webhook events recorded</strong><span>Stripe webhook ingestion is not configured in this build.</span></div> : (
+                  <div className="saas-table-wrap"><table className="saas-table">
+                    <thead><tr><th>Event</th><th>Type</th><th>Received</th><th>Processed</th></tr></thead>
+                    <tbody>{data.webhookEvents.map((event) => (
+                      <tr key={String(event.id)}>
+                        <td>{String(event.id)}</td><td>{String(event.event_type)}</td>
+                        <td>{displayDate(event.received_at)}</td><td>{displayDate(event.processed_at)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+      </div>
+      </div>
+    </main>
+  );
+}

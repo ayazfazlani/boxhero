@@ -1,0 +1,390 @@
+import { NextResponse } from "next/server";
+import { currentSaasUser } from "@/lib/saas-auth";
+import { withSaasPlatformAdmin } from "@/lib/saas-platform-admin";
+import { saasQuery, saasTransaction } from "@/lib/saas-db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type JsonRecord = Record<string, unknown>;
+const categories = ["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"];
+const subscriptionStatuses = [
+  "trialing", "active", "past_due", "unpaid", "canceled", "incomplete", "incomplete_expired", "paused",
+];
+const featureKeys = ["stores", "members", "products", "locations", "barcode_scanning", "public_store"];
+
+class AdminRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+const fail = (status: number, error: string) =>
+  NextResponse.json({ error }, { status, headers: { "cache-control": "no-store" } });
+
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function positiveId(value: unknown): number | null {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function isPendingPlatformMigration(error: unknown) {
+  return Boolean(
+    error && typeof error === "object" && "code" in error &&
+    (error.code === "42P01" || error.code === "42883")
+  );
+}
+
+function limitValue(value: unknown): number | null | undefined {
+  if (value === null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 1_000_000_000
+    ? parsed
+    : undefined;
+}
+
+async function writePlatformAudit(
+  userId: number,
+  action: string,
+  resourceType: string,
+  resourceId: string,
+  metadata: JsonRecord,
+  organizationId?: number
+) {
+  await saasQuery(
+    `INSERT INTO platform_admin_audit_events(actor_user_id, action, resource_type, resource_id, metadata)
+     VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [userId, action, resourceType, resourceId, JSON.stringify(metadata)]
+  );
+  if (organizationId !== undefined) {
+    await saasQuery(
+      `INSERT INTO audit_events(organization_id, actor_user_id, action, resource_type, resource_id, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+      [organizationId, userId, action, resourceType, resourceId, JSON.stringify(metadata)]
+    );
+  }
+}
+
+export async function GET() {
+  try {
+    const user = await currentSaasUser();
+    if (!user) return fail(401, "Sign in to your verified business account.");
+    if (!user.isPlatformAdmin) return fail(403, "Super Admin access is not enabled for this account.");
+
+    const result = await withSaasPlatformAdmin(user.id, async () => {
+      const [metrics, tenants, plans, users, activity, webhookEvents] = await Promise.all([
+        saasQuery(
+          `SELECT
+             (SELECT count(*) FROM organizations) AS organizations,
+             (SELECT count(*) FROM organizations WHERE status = 'active') AS active_organizations,
+             (SELECT count(*) FROM users) AS users,
+             (SELECT count(*) FROM stores) AS stores,
+             (SELECT count(*) FROM subscriptions WHERE status IN ('trialing', 'active')) AS paying_or_trialing,
+             (SELECT count(*) FROM subscriptions WHERE status IN ('past_due', 'unpaid')) AS payment_attention,
+             (SELECT count(*) FROM subscriptions WHERE status = 'canceled') AS canceled_subscriptions,
+             (SELECT count(*) FROM stripe_webhook_events WHERE processed_at IS NULL) AS pending_webhooks`
+        ),
+        saasQuery(
+          `SELECT o.id, o.name, o.slug, o.business_category, o.default_currency, o.timezone,
+                  o.status AS organization_status, o.created_at, o.updated_at,
+                  owner.id AS owner_user_id, owner.name AS owner_name, owner.email AS owner_email,
+                  s.id AS subscription_id, s.status AS subscription_status, s.plan_id,
+                  p.key AS plan_key, p.name AS plan_name,
+                  s.current_period_start, s.current_period_end, s.cancel_at_period_end,
+                  s.stripe_customer_id, s.stripe_subscription_id, s.updated_at AS subscription_updated_at,
+                  (SELECT count(*) FROM organization_memberships m
+                   WHERE m.organization_id = o.id AND m.status = 'active') AS member_count,
+                  (SELECT count(*) FROM stores st
+                   WHERE st.organization_id = o.id AND st.status = 'active') AS store_count,
+                  (SELECT count(*) FROM products pr
+                   WHERE pr.organization_id = o.id AND pr.status = 'active') AS product_count,
+                  (SELECT count(*) FROM inventory_movements im
+                   WHERE im.organization_id = o.id AND im.created_at >= now() - interval '30 days') AS movement_count
+           FROM organizations o
+           JOIN users owner ON owner.id = o.owner_user_id
+           LEFT JOIN subscriptions s ON s.organization_id = o.id
+           LEFT JOIN plans p ON p.id = s.plan_id
+           ORDER BY o.created_at DESC, o.id DESC
+           LIMIT 1000`
+        ),
+        saasQuery(
+          `SELECT p.id, p.key, p.name, p.active, p.sort_order, p.created_at,
+                  COALESCE((
+                    SELECT jsonb_agg(jsonb_build_object(
+                      'key', pf.feature_key, 'enabled', pf.enabled, 'limit', pf.limit_value
+                    ) ORDER BY pf.feature_key)
+                    FROM plan_features pf WHERE pf.plan_id = p.id
+                  ), '[]'::jsonb) AS features,
+                  COALESCE((
+                    SELECT jsonb_agg(jsonb_build_object(
+                      'id', bp.id, 'stripePriceId', bp.stripe_price_id,
+                      'currency', bp.currency, 'interval', bp.interval, 'active', bp.active
+                    ) ORDER BY bp.interval, bp.currency)
+                    FROM billing_prices bp WHERE bp.plan_id = p.id
+                  ), '[]'::jsonb) AS prices
+           FROM plans p ORDER BY p.sort_order, p.id`
+        ),
+        saasQuery(
+          `SELECT u.id, u.name, u.email, u.email_verified_at, u.created_at,
+                  (SELECT count(*) FROM organization_memberships om
+                   WHERE om.user_id = u.id AND om.status = 'active') AS active_membership_count,
+                  COALESCE((
+                    SELECT jsonb_agg(jsonb_build_object(
+                      'organizationId', om.organization_id,
+                      'organizationName', o.name,
+                      'organizationSlug', o.slug,
+                      'membershipStatus', om.status,
+                      'isOwner', o.owner_user_id = u.id
+                    ) ORDER BY o.name)
+                    FROM organization_memberships om
+                    JOIN organizations o ON o.id = om.organization_id
+                    WHERE om.user_id = u.id
+                  ), '[]'::jsonb) AS organizations
+           FROM users u
+           ORDER BY u.created_at DESC, u.id DESC
+           LIMIT 2000`
+        ),
+        saasQuery(
+          `SELECT ae.id, ae.actor_user_id, u.name AS actor_name, ae.action,
+                  ae.resource_type, ae.resource_id, ae.metadata, ae.created_at
+           FROM platform_admin_audit_events ae
+           LEFT JOIN users u ON u.id = ae.actor_user_id
+           ORDER BY ae.created_at DESC, ae.id DESC LIMIT 100`
+        ),
+        saasQuery(
+          `SELECT id, event_type, received_at, processed_at
+           FROM stripe_webhook_events ORDER BY received_at DESC LIMIT 50`
+        ),
+      ]);
+      return {
+        metrics: metrics.rows[0],
+        tenants: tenants.rows,
+        plans: plans.rows,
+        users: users.rows,
+        activity: activity.rows,
+        webhookEvents: webhookEvents.rows,
+      };
+    });
+
+    return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
+  } catch (error) {
+    console.error("[saas super-admin GET] request failed:", error);
+    if (isPendingPlatformMigration(error)) {
+      return fail(503, "Super Admin database migration is pending. Configure SAAS_MIGRATIONS_DATABASE_URL and run npm run db:migrate.");
+    }
+    return fail(500, "We could not load the platform dashboard.");
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await currentSaasUser();
+    if (!user) return fail(401, "Sign in to your verified business account.");
+    if (!user.isPlatformAdmin) return fail(403, "Super Admin access is not enabled for this account.");
+
+    let value: unknown;
+    try {
+      value = await request.json();
+    } catch {
+      return fail(400, "Enter valid platform management details.");
+    }
+    if (!isRecord(value) || typeof value.action !== "string") {
+      return fail(400, "Choose a valid platform management action.");
+    }
+
+    const result = await withSaasPlatformAdmin(user.id, () => saasTransaction(async () => {
+      if (value.action === "tenant.update") {
+        const organizationId = positiveId(value.organizationId);
+        const status = typeof value.status === "string" ? value.status : "";
+        if (!organizationId || !["active", "suspended", "closed"].includes(status)) {
+          throw new AdminRequestError(400, "Choose a tenant and valid status.");
+        }
+        const updated = await saasQuery(
+          "UPDATE organizations SET status = $2, updated_at = now() WHERE id = $1",
+          [organizationId, status]
+        );
+        if (!updated.rowCount) throw new AdminRequestError(404, "Tenant not found.");
+        await writePlatformAudit(user.id, "platform.tenant.status_changed", "organization",
+          String(organizationId), { status }, organizationId);
+        return { message: "Tenant status updated." };
+      }
+
+      if (value.action === "subscription.update") {
+        const organizationId = positiveId(value.organizationId);
+        const planId = positiveId(value.planId);
+        const status = typeof value.status === "string" ? value.status : "";
+        const periodEndInput = typeof value.currentPeriodEnd === "string" ? value.currentPeriodEnd.trim() : "";
+        const cancelAtPeriodEnd = value.cancelAtPeriodEnd === true;
+        if (!organizationId || !planId || !subscriptionStatuses.includes(status)) {
+          throw new AdminRequestError(400, "Choose a tenant, plan, and valid subscription status.");
+        }
+        const [organization, plan] = await Promise.all([
+          saasQuery<{ id: string }>("SELECT id FROM organizations WHERE id = $1 FOR UPDATE", [organizationId]),
+          saasQuery<{ id: string; active: boolean }>("SELECT id, active FROM plans WHERE id = $1", [planId]),
+        ]);
+        if (!organization.rowCount || !plan.rowCount) throw new AdminRequestError(404, "Tenant or plan not found.");
+        if (!plan.rows[0].active) throw new AdminRequestError(409, "Activate this plan before assigning it to a subscription.");
+        const periodEnd = periodEndInput ? new Date(periodEndInput) : null;
+        if (periodEndInput && Number.isNaN(periodEnd?.getTime())) {
+          throw new AdminRequestError(400, "Enter a valid subscription period end date.");
+        }
+        const updated = await saasQuery<{ id: string }>(
+          `UPDATE subscriptions
+           SET plan_id = $2, status = $3, current_period_end = $4,
+               cancel_at_period_end = $5, updated_at = now()
+           WHERE organization_id = $1 RETURNING id`,
+          [organizationId, planId, status, periodEnd, cancelAtPeriodEnd]
+        );
+        if (!updated.rowCount) throw new AdminRequestError(404, "Subscription not found for this tenant.");
+        await writePlatformAudit(user.id, "platform.subscription.updated", "subscription",
+          updated.rows[0].id, { planId, status, currentPeriodEnd: periodEnd?.toISOString() ?? null, cancelAtPeriodEnd }, organizationId);
+        return { message: "Subscription record updated." };
+      }
+
+      if (value.action === "user.membership.update") {
+        const organizationId = positiveId(value.organizationId);
+        const targetUserId = positiveId(value.userId);
+        const status = typeof value.status === "string" ? value.status : "";
+        if (!organizationId || !targetUserId || !["active", "suspended"].includes(status)) {
+          throw new AdminRequestError(400, "Choose an account, tenant, and valid membership status.");
+        }
+        const [tenant, target] = await Promise.all([
+          saasQuery<{ owner_user_id: string }>(
+            "SELECT owner_user_id FROM organizations WHERE id = $1 FOR UPDATE",
+            [organizationId]
+          ),
+          saasQuery<{ id: string }>("SELECT id FROM users WHERE id = $1", [targetUserId]),
+        ]);
+        if (!tenant.rowCount || !target.rowCount) throw new AdminRequestError(404, "Account or tenant not found.");
+        if (Number(tenant.rows[0].owner_user_id) === targetUserId) {
+          throw new AdminRequestError(403, "The tenant owner’s access cannot be suspended from this control.");
+        }
+        const updated = await saasQuery(
+          `UPDATE organization_memberships SET status = $3
+           WHERE organization_id = $1 AND user_id = $2`,
+          [organizationId, targetUserId, status]
+        );
+        if (!updated.rowCount) throw new AdminRequestError(404, "That account is not a member of this tenant.");
+        await writePlatformAudit(user.id, "platform.user.membership_status_changed", "organization_membership",
+          `${organizationId}:${targetUserId}`, { status, targetUserId, organizationId }, organizationId);
+        return { message: status === "active" ? "User membership reactivated." : "User access suspended for this tenant." };
+      }
+
+      if (value.action === "plan.save") {
+        const planId = value.planId === null || value.planId === undefined || value.planId === ""
+          ? null
+          : positiveId(value.planId);
+        if (value.planId && !planId) throw new AdminRequestError(400, "Choose a valid plan.");
+        const key = typeof value.key === "string" ? value.key.trim().toLowerCase() : "";
+        const name = typeof value.name === "string" ? value.name.trim() : "";
+        const active = value.active === true;
+        const sortOrder = Number(value.sortOrder);
+        if (!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(key) || !name || name.length > 100 ||
+            !Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 32767) {
+          throw new AdminRequestError(400, "Enter a valid plan key, name, and sort order.");
+        }
+        if (!Array.isArray(value.features) || value.features.length !== featureKeys.length) {
+          throw new AdminRequestError(400, "Submit all supported plan feature settings.");
+        }
+        const features = value.features.map((feature) => {
+          if (!isRecord(feature) || typeof feature.key !== "string" ||
+              !featureKeys.includes(feature.key) || typeof feature.enabled !== "boolean") {
+            throw new AdminRequestError(400, "Enter valid plan feature settings.");
+          }
+          const limit = limitValue(feature.limit);
+          if (limit === undefined) throw new AdminRequestError(400, "Feature limits must be positive whole numbers or unlimited.");
+          return { key: feature.key, enabled: feature.enabled, limit };
+        });
+        if (new Set(features.map((feature) => feature.key)).size !== featureKeys.length) {
+          throw new AdminRequestError(400, "Include each supported plan feature exactly once.");
+        }
+        const prices = Array.isArray(value.prices) ? value.prices : [];
+        if (prices.length > 20) throw new AdminRequestError(400, "A plan can have up to 20 billing price mappings.");
+        const parsedPrices = prices.map((price) => {
+          if (!isRecord(price)) throw new AdminRequestError(400, "Enter valid billing price details.");
+          const stripePriceId = typeof price.stripePriceId === "string" ? price.stripePriceId.trim() : "";
+          const currency = typeof price.currency === "string" ? price.currency.trim().toUpperCase() : "";
+          const interval = typeof price.interval === "string" ? price.interval : "";
+          if (!/^price_[A-Za-z0-9]+$/.test(stripePriceId) || !/^[A-Z]{3}$/.test(currency) ||
+              !["month", "year"].includes(interval)) {
+            throw new AdminRequestError(400, "Each billing price requires a Stripe price ID, currency, and month/year interval.");
+          }
+          return { stripePriceId, currency, interval };
+        });
+        if (new Set(parsedPrices.map((price) => price.stripePriceId)).size !== parsedPrices.length) {
+          throw new AdminRequestError(400, "Stripe price IDs must be unique within a plan.");
+        }
+
+        const savedPlan = await saasTransaction(async () => {
+          let id: number;
+          if (planId) {
+            const updated = await saasQuery<{ id: string }>(
+              "UPDATE plans SET key = $2, name = $3, active = $4, sort_order = $5 WHERE id = $1 RETURNING id",
+              [planId, key, name, active, sortOrder]
+            );
+            if (!updated.rowCount) throw new AdminRequestError(404, "Plan not found.");
+            id = planId;
+          } else {
+            const created = await saasQuery<{ id: string }>(
+              "INSERT INTO plans(key, name, active, sort_order) VALUES ($1, $2, $3, $4) RETURNING id",
+              [key, name, active, sortOrder]
+            );
+            id = Number(created.rows[0].id);
+          }
+          await saasQuery("DELETE FROM plan_features WHERE plan_id = $1", [id]);
+          for (const feature of features) {
+            await saasQuery(
+              "INSERT INTO plan_features(plan_id, feature_key, enabled, limit_value) VALUES ($1, $2, $3, $4)",
+              [id, feature.key, feature.enabled, feature.limit]
+            );
+          }
+          await saasQuery("UPDATE billing_prices SET active = false WHERE plan_id = $1", [id]);
+          for (const price of parsedPrices) {
+            const existing = await saasQuery<{ plan_id: string }>(
+              "SELECT plan_id FROM billing_prices WHERE stripe_price_id = $1 FOR UPDATE",
+              [price.stripePriceId]
+            );
+            if (existing.rowCount && Number(existing.rows[0].plan_id) !== id) {
+              throw new AdminRequestError(409, "That Stripe price ID is already mapped to another plan.");
+            }
+            if (existing.rowCount) {
+              await saasQuery(
+                `UPDATE billing_prices SET currency = $2, interval = $3, active = true
+                 WHERE stripe_price_id = $1`,
+                [price.stripePriceId, price.currency, price.interval]
+              );
+            } else {
+              await saasQuery(
+                `INSERT INTO billing_prices(plan_id, stripe_price_id, currency, interval, active)
+                 VALUES ($1, $2, $3, $4, true)`,
+                [id, price.stripePriceId, price.currency, price.interval]
+              );
+            }
+          }
+          return id;
+        });
+
+        await writePlatformAudit(user.id, planId ? "platform.plan.updated" : "platform.plan.created",
+          "plan", String(savedPlan), { key, name, active, features, prices: parsedPrices });
+        return { message: "Plan saved.", planId: savedPlan };
+      }
+
+      throw new AdminRequestError(400, "That platform management action is not supported.");
+    }));
+
+    return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
+  } catch (error) {
+    if (error instanceof AdminRequestError) return fail(error.status, error.message);
+    if (isPendingPlatformMigration(error)) {
+      return fail(503, "Super Admin database migration is pending. Configure SAAS_MIGRATIONS_DATABASE_URL and run npm run db:migrate.");
+    }
+    if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+      return fail(409, "A plan with that key or Stripe price ID already exists.");
+    }
+    console.error("[saas super-admin POST] request failed:", error);
+    return fail(500, "We could not save the platform changes.");
+  }
+}

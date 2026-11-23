@@ -1,0 +1,697 @@
+import { NextResponse } from "next/server";
+import { currentSaasUser } from "@/lib/saas-auth";
+import { saasQuery, saasTransaction, withSaasTenant } from "@/lib/saas-db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type JsonRecord = Record<string, unknown>;
+
+const fail = (status: number, error: string) =>
+  NextResponse.json({ error }, { status, headers: { "cache-control": "no-store" } });
+
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function positiveId(value: unknown): number | null {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function validTimezone(value: string) {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function slugify(value: string) {
+  return value.toLocaleLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+}
+
+const categoryLabels: Record<string, string> = {
+  general_retail: "General retail",
+  clothing: "Clothing & fashion",
+  electronics: "Electronics",
+  mobile: "Mobile shop & services",
+  pharmacy: "Pharmacy",
+  hotel: "Hotel & hospitality",
+  other: "Other",
+};
+
+function validateLocation(value: JsonRecord) {
+  const name = typeof value.name === "string" ? value.name.trim() : "";
+  const countryCode = typeof value.countryCode === "string" ? value.countryCode.trim().toUpperCase() : "";
+  const timezone = typeof value.timezone === "string" ? value.timezone.trim() : "UTC";
+  if (!name || name.length > 120 || !/^[A-Z]{2}$/.test(countryCode) || !validTimezone(timezone)) {
+    return null;
+  }
+  const text = (field: string) => {
+    const raw = value[field];
+    return typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 160) : null;
+  };
+  return {
+    name,
+    countryCode,
+    timezone,
+    province: text("province"),
+    city: text("city"),
+    area: text("area"),
+    addressLine: text("addressLine"),
+    postalCode: text("postalCode"),
+  };
+}
+
+async function writeAudit(action: string, userId: number, organizationId: number, resourceType: string, resourceId: string | null, metadata: JsonRecord = {}) {
+  await saasQuery(
+    `INSERT INTO audit_events(organization_id, actor_user_id, action, resource_type, resource_id, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+    [organizationId, userId, action, resourceType, resourceId, JSON.stringify(metadata)]
+  );
+}
+
+export async function GET() {
+  try {
+    const user = await currentSaasUser();
+    if (!user) return fail(401, "Sign in to your business account.");
+    const canManageTeam = user.organizationPermissions.includes("team.manage");
+    const canManageStores = user.permissions.includes("stores.manage");
+    if (!canManageTeam && !canManageStores) {
+      return fail(403, "You do not have permission to manage stores or team members.");
+    }
+
+    const result = await withSaasTenant(user.organization.id, user.id, async () => {
+      const [organization, stores, members, roles, permissions, limits, categoryChoices] = await Promise.all([
+        saasQuery(
+          `SELECT name, business_category, default_currency, timezone, owner_user_id
+           FROM organizations WHERE id = $1`,
+          [user.organization.id]
+        ),
+        saasQuery(
+          `SELECT st.id, st.name, st.slug, st.business_category,
+                  COALESCE(st.category_name, 'Other') AS category_name,
+                  st.default_currency, st.status,
+                  (SELECT jsonb_build_object(
+                    'id', fs.id, 'slug', fs.slug, 'published', fs.published,
+                    'name', fs.name, 'description', fs.description,
+                    'seoTitle', fs.seo_title, 'seoDescription', fs.seo_description,
+                    'logoUrl', fs.logo_url, 'bannerUrl', fs.banner_url,
+                    'settings', fs.settings
+                  ) FROM storefronts fs WHERE fs.organization_id = st.organization_id
+                    AND fs.store_id = st.id) AS storefront,
+                  COALESCE((
+                    SELECT jsonb_agg(jsonb_build_object(
+                      'id', l.id, 'name', l.name, 'countryCode', l.country_code,
+                      'province', l.province, 'city', l.city, 'area', l.area,
+                      'addressLine', l.address_line, 'postalCode', l.postal_code,
+                      'timezone', l.timezone, 'isDefault', l.is_default
+                    ) ORDER BY l.is_default DESC, l.name)
+                    FROM store_locations l
+                    WHERE l.organization_id = st.organization_id AND l.store_id = st.id
+                  ), '[]'::jsonb) AS locations
+           FROM stores st
+           WHERE st.organization_id = $1
+             AND ($2::boolean OR EXISTS (
+               SELECT 1 FROM store_memberships sm
+               WHERE sm.organization_id = st.organization_id AND sm.store_id = st.id
+                 AND sm.user_id = $3
+             ))
+           ORDER BY st.id`,
+          [user.organization.id, user.organizationPermissions.includes("stores.manage"), user.id]
+        ),
+        canManageTeam ? saasQuery(
+          `SELECT om.user_id AS id, u.name, u.email, om.status,
+                  COALESCE(jsonb_agg(jsonb_build_object(
+                    'storeId', sm.store_id, 'storeName', st.name,
+                    'roleId', sm.role_id, 'roleName', r.name
+                  ) ORDER BY st.name) FILTER (WHERE sm.store_id IS NOT NULL), '[]'::jsonb) AS stores
+           FROM organization_memberships om
+           JOIN users u ON u.id = om.user_id
+           LEFT JOIN store_memberships sm
+             ON sm.organization_id = om.organization_id AND sm.user_id = om.user_id
+           LEFT JOIN stores st ON st.organization_id = sm.organization_id AND st.id = sm.store_id
+           LEFT JOIN roles r ON r.organization_id = sm.organization_id AND r.id = sm.role_id
+           WHERE om.organization_id = $1
+           GROUP BY om.user_id, u.name, u.email, om.status
+           ORDER BY u.name`,
+          [user.organization.id]
+        ) : Promise.resolve({ rows: [] }),
+        canManageTeam ? saasQuery(
+          `SELECT r.id, r.name, r.description,
+                  COALESCE(array_agg(DISTINCT p.key ORDER BY p.key)
+                    FILTER (WHERE p.key IS NOT NULL), ARRAY[]::text[]) AS permissions
+           FROM roles r
+           LEFT JOIN role_permissions rp
+             ON rp.organization_id = r.organization_id AND rp.role_id = r.id
+           LEFT JOIN permissions p ON p.id = rp.permission_id
+           WHERE r.organization_id = $1
+           GROUP BY r.id ORDER BY r.name`,
+          [user.organization.id]
+        ) : Promise.resolve({ rows: [] }),
+        canManageTeam ? saasQuery("SELECT key, description FROM permissions ORDER BY key") : Promise.resolve({ rows: [] }),
+        saasQuery(
+          `SELECT pf.feature_key, pf.limit_value, pf.enabled
+           FROM subscriptions s JOIN plan_features pf ON pf.plan_id = s.plan_id
+           WHERE s.organization_id = $1 AND s.status IN ('trialing', 'active')`,
+          [user.organization.id]
+        ),
+        saasQuery(
+          `SELECT DISTINCT COALESCE(category_name, 'Other') AS name,
+                  business_category
+           FROM stores
+           WHERE organization_id = $1 AND category_name IS NOT NULL
+           ORDER BY name`,
+          [user.organization.id]
+        ),
+      ]);
+      return {
+        organization: organization.rows[0],
+        stores: stores.rows,
+        members: members.rows,
+        roles: roles.rows,
+        permissions: permissions.rows,
+        limits: Object.fromEntries(limits.rows.map((row) => [
+          row.feature_key,
+          !row.enabled ? 0 : row.limit_value === null ? null : Number(row.limit_value),
+        ])),
+        features: Object.fromEntries(limits.rows.map((row) => [row.feature_key, row.enabled])),
+        ownerUserId: organization.rows[0]?.owner_user_id ? Number(organization.rows[0].owner_user_id) : null,
+        categoryChoices: categoryChoices.rows,
+      };
+    });
+
+    return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
+  } catch (error) {
+    console.error("[saas manage GET] request failed:", error);
+    return fail(500, "We could not load store and team settings.");
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await currentSaasUser();
+    if (!user) return fail(401, "Sign in to your business account.");
+    let value: unknown;
+    try {
+      value = await request.json();
+    } catch {
+      return fail(400, "Enter valid management details.");
+    }
+    if (!isRecord(value) || typeof value.action !== "string") {
+      return fail(400, "Choose a valid management action.");
+    }
+
+    const action = value.action;
+    const organizationId = user.organization.id;
+    const userId = user.id;
+    const orgPermission = (permission: string) => user.organizationPermissions.includes(permission);
+    const activeStore = (storeId: number) => user.stores.some((store) => store.id === storeId);
+    const roleCanBeAssigned = async (roleId: number) => {
+      const permissions = await saasQuery<{ key: string }>(
+        `SELECT p.key FROM role_permissions rp
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE rp.organization_id = $1 AND rp.role_id = $2`,
+        [organizationId, roleId]
+      );
+      return permissions.rows.every((permission) => user.organizationPermissions.includes(permission.key));
+    };
+    const lockActiveSubscription = async () => {
+      await saasQuery(
+        "SELECT id FROM subscriptions WHERE organization_id = $1 AND status IN ('trialing', 'active') FOR UPDATE",
+        [organizationId]
+      );
+    };
+
+    const result = await withSaasTenant(organizationId, userId, () =>
+      saasTransaction(async () => {
+        if (action === "store.create") {
+          if (!orgPermission("stores.manage")) throw new ManagementError(403, "Only an organization store manager can create stores.");
+          const name = typeof value.name === "string" ? value.name.trim() : "";
+          const category = typeof value.category === "string" ? value.category : user.organization.business_category;
+          const categoryName = typeof value.categoryName === "string" && value.categoryName.trim()
+            ? value.categoryName.trim().slice(0, 120)
+            : categoryLabels[category] ?? "Other";
+          const currency = typeof value.currency === "string" ? value.currency.trim().toUpperCase() : user.organization.default_currency;
+          const location = isRecord(value.location) ? validateLocation(value.location) : null;
+          if (!name || name.length > 120 || !/^[A-Z]{3}$/.test(currency) || !location ||
+              !["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"].includes(category)) {
+            throw new ManagementError(400, "Enter a valid store name, category, currency, and first location.");
+          }
+          await lockActiveSubscription();
+          const limit = await saasQuery<{ limit_value: string | null; enabled: boolean }>(
+            `SELECT pf.limit_value, pf.enabled FROM subscriptions s
+             JOIN plan_features pf ON pf.plan_id = s.plan_id
+             WHERE s.organization_id = $1 AND s.status IN ('trialing', 'active')
+               AND pf.feature_key = 'stores'`,
+            [organizationId]
+          );
+          const count = await saasQuery<{ count: string }>(
+            "SELECT count(*) AS count FROM stores WHERE organization_id = $1",
+            [organizationId]
+          );
+          if (!limit.rowCount || !limit.rows[0].enabled ||
+              (limit.rows[0].limit_value !== null && Number(count.rows[0].count) >= Number(limit.rows[0].limit_value))) {
+            throw new ManagementError(409, "Your current plan does not allow additional stores.");
+          }
+          const baseSlug = slugify(name);
+          if (!baseSlug) throw new ManagementError(400, "Enter a store name with letters or numbers.");
+          const existingSlugs = await saasQuery<{ slug: string }>(
+            "SELECT slug FROM stores WHERE organization_id = $1 AND slug LIKE $2",
+            [organizationId, `${baseSlug}%`]
+          );
+          const used = new Set(existingSlugs.rows.map((row) => row.slug));
+          let slug = baseSlug;
+          let suffix = 2;
+          while (used.has(slug)) slug = `${baseSlug}-${suffix++}`;
+
+          const created = await saasQuery<{ id: string }>(
+            `INSERT INTO stores(organization_id, name, slug, business_category, category_name, default_currency)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+            [organizationId, name, slug, category, categoryName, currency]
+          );
+          const storeId = Number(created.rows[0].id);
+          const locationsCount = await saasQuery<{ count: string }>(
+            "SELECT count(*) AS count FROM store_locations WHERE organization_id = $1",
+            [organizationId]
+          );
+          const locationLimit = await saasQuery<{ limit_value: string | null; enabled: boolean }>(
+            `SELECT pf.limit_value, pf.enabled FROM subscriptions s
+             JOIN plan_features pf ON pf.plan_id = s.plan_id
+             WHERE s.organization_id = $1 AND s.status IN ('trialing', 'active')
+               AND pf.feature_key = 'locations'`,
+            [organizationId]
+          );
+          if (!locationLimit.rowCount || !locationLimit.rows[0].enabled ||
+              (locationLimit.rows[0].limit_value !== null &&
+              Number(locationsCount.rows[0].count) >= Number(locationLimit.rows[0].limit_value))) {
+            throw new ManagementError(409, "Your current plan does not have room for the first location in another store.");
+          }
+          await saasQuery(
+            `INSERT INTO store_locations(
+               organization_id, store_id, name, country_code, province, city, area,
+               address_line, postal_code, timezone, is_default
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true)`,
+            [organizationId, storeId, location.name, location.countryCode, location.province, location.city,
+              location.area, location.addressLine, location.postalCode, location.timezone]
+          );
+          const creatorRole = await saasQuery<{ role_id: string | null }>(
+            `SELECT sm.role_id FROM store_memberships sm
+             LEFT JOIN role_permissions rp ON rp.organization_id = sm.organization_id AND rp.role_id = sm.role_id
+             LEFT JOIN permissions p ON p.id = rp.permission_id AND p.key = 'stores.manage'
+             WHERE sm.organization_id = $1 AND sm.user_id = $2 AND (p.key IS NOT NULL OR $3::boolean)
+             ORDER BY (p.key IS NOT NULL) DESC, sm.store_id LIMIT 1`,
+            [organizationId, userId, orgPermission("stores.manage")]
+          );
+          const creatorRoleId = creatorRole.rows[0]?.role_id;
+          await saasQuery(
+            `INSERT INTO store_memberships(organization_id, store_id, user_id, role_id)
+             VALUES ($1, $2, $3, $4)`,
+            [organizationId, storeId, userId, creatorRoleId ? Number(creatorRoleId) : null]
+          );
+          await writeAudit("store.created", userId, organizationId, "store", String(storeId), { name, slug });
+          return { message: "Store created.", storeId };
+        }
+
+        if (action === "storefront.save") {
+          if (!orgPermission("stores.manage")) {
+            throw new ManagementError(403, "Only an organization store manager can manage public storefronts.");
+          }
+          const storeId = positiveId(value.storeId);
+          const slug = typeof value.slug === "string" ? slugify(value.slug) : "";
+          const published = value.published === true;
+          const publicName = typeof value.name === "string" ? value.name.trim().slice(0, 120) : "";
+          const publicDescription = typeof value.description === "string" ? value.description.trim().slice(0, 10000) : null;
+          const seoTitle = typeof value.seoTitle === "string" ? value.seoTitle.trim().slice(0, 70) : null;
+          const seoDescription = typeof value.seoDescription === "string" ? value.seoDescription.trim().slice(0, 160) : null;
+          const logoUrl = typeof value.logoUrl === "string" ? value.logoUrl.trim().slice(0, 1000) : null;
+          const bannerUrl = typeof value.bannerUrl === "string" ? value.bannerUrl.trim().slice(0, 1000) : null;
+          const locationIds = Array.isArray(value.locationIds)
+            ? [...new Set(value.locationIds.map(positiveId).filter((id): id is number => id !== null))]
+            : [];
+          if (!storeId || !slug || slug.length > 60 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
+              !publicName ||
+              !Array.isArray(value.locationIds) || value.locationIds.length > 100 ||
+              locationIds.length !== value.locationIds.length) {
+            throw new ManagementError(400, "Enter a valid storefront name and choose valid store locations.");
+          }
+          const [store, entitlement, locations] = await Promise.all([
+            saasQuery<{ slug: string }>(
+              "SELECT slug FROM stores WHERE organization_id = $1 AND id = $2 AND status = 'active' FOR UPDATE",
+              [organizationId, storeId]
+            ),
+            saasQuery<{ status: string; enabled: boolean }>(
+              `SELECT s.status, pf.enabled FROM subscriptions s
+               JOIN plan_features pf ON pf.plan_id = s.plan_id
+               WHERE s.organization_id = $1 AND pf.feature_key = 'public_store' FOR UPDATE OF s`,
+              [organizationId]
+            ),
+            saasQuery(
+              "SELECT id FROM store_locations WHERE organization_id = $1 AND store_id = $2 AND id = ANY($3::bigint[])",
+              [organizationId, storeId, locationIds]
+            ),
+          ]);
+          if (!store.rowCount) throw new ManagementError(404, "Active store not found.");
+          if (!entitlement.rowCount || !entitlement.rows[0].enabled ||
+              !["trialing", "active"].includes(entitlement.rows[0].status)) {
+            throw new ManagementError(403, "Public storefront creation is not included in your active plan.");
+          }
+          if (locations.rowCount !== locationIds.length) {
+            throw new ManagementError(400, "Choose only locations that belong to this store.");
+          }
+          await saasQuery(
+            `INSERT INTO storefronts(
+               organization_id, store_id, slug, published, name, description,
+               seo_title, seo_description, logo_url, banner_url, settings
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+             ON CONFLICT (store_id) DO UPDATE
+             SET slug = EXCLUDED.slug, published = EXCLUDED.published,
+                 name = EXCLUDED.name, description = EXCLUDED.description,
+                 seo_title = EXCLUDED.seo_title, seo_description = EXCLUDED.seo_description,
+                 logo_url = EXCLUDED.logo_url, banner_url = EXCLUDED.banner_url,
+                 settings = EXCLUDED.settings, updated_at = now()`,
+            [
+              organizationId, storeId, slug, published, publicName,
+              publicDescription, seoTitle, seoDescription, logoUrl, bannerUrl,
+              JSON.stringify({ locationIds }),
+            ]
+          );
+          await writeAudit("storefront.saved", userId, organizationId, "storefront", String(storeId), {
+            slug, published, locationIds,
+          });
+          return { message: "Public storefront settings saved." };
+        }
+
+        if (action === "store.update") {
+          const storeId = positiveId(value.storeId);
+          const name = typeof value.name === "string" ? value.name.trim() : "";
+          const category = typeof value.category === "string" ? value.category : "";
+          const categoryName = typeof value.categoryName === "string" && value.categoryName.trim()
+            ? value.categoryName.trim().slice(0, 120)
+            : categoryLabels[category] ?? "Other";
+          const currency = typeof value.currency === "string" ? value.currency.trim().toUpperCase() : "";
+          const status = typeof value.status === "string" ? value.status : "";
+          if (!storeId || !name || name.length > 120 ||
+              !["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"].includes(category) ||
+              !/^[A-Z]{3}$/.test(currency) || !["active", "suspended", "closed"].includes(status)) {
+            throw new ManagementError(400, "Enter valid store details.");
+          }
+          if (!orgPermission("stores.manage") && !activeStore(storeId)) throw new ManagementError(403, "You cannot manage this store.");
+          if (!orgPermission("stores.manage") && !user.stores.find((store) => store.id === storeId)?.permissions.includes("stores.manage")) {
+            throw new ManagementError(403, "You do not have permission to manage this store.");
+          }
+          const currentStore = await saasQuery<{ status: string }>(
+            "SELECT status FROM stores WHERE organization_id = $1 AND id = $2",
+            [organizationId, storeId]
+          );
+          if (!currentStore.rowCount) throw new ManagementError(404, "Store not found.");
+          if (!orgPermission("stores.manage") && currentStore.rows[0].status !== status) {
+            throw new ManagementError(403, "Only an organization-wide store manager can change store status.");
+          }
+          const updated = await saasQuery(
+            `UPDATE stores SET name = $3, business_category = $4, category_name = $5,
+                    default_currency = $6, status = $7, updated_at = now()
+             WHERE organization_id = $1 AND id = $2`,
+            [organizationId, storeId, name, category, categoryName, currency, status]
+          );
+          if (!updated.rowCount) throw new ManagementError(404, "Store not found.");
+          await writeAudit("store.updated", userId, organizationId, "store", String(storeId), { name, category, currency, status });
+          return { message: "Store settings saved." };
+        }
+
+        if (action === "location.create" || action === "location.update") {
+          const storeId = positiveId(value.storeId);
+          const location = isRecord(value.location) ? validateLocation(value.location) : null;
+          if (!storeId || !location) throw new ManagementError(400, "Enter valid location details.");
+          if (!orgPermission("stores.manage") && (
+            !activeStore(storeId) ||
+            !user.stores.find((store) => store.id === storeId)?.permissions.includes("stores.manage")
+          )) throw new ManagementError(403, "You do not have permission to manage this store’s locations.");
+
+          if (action === "location.create") {
+            await lockActiveSubscription();
+            const [limit, count] = await Promise.all([
+              saasQuery<{ limit_value: string | null; enabled: boolean }>(
+                `SELECT pf.limit_value, pf.enabled FROM subscriptions s JOIN plan_features pf ON pf.plan_id = s.plan_id
+                 WHERE s.organization_id = $1 AND s.status IN ('trialing', 'active') AND pf.feature_key = 'locations'`,
+                [organizationId]
+              ),
+              saasQuery<{ count: string }>(
+                "SELECT count(*) AS count FROM store_locations WHERE organization_id = $1",
+                [organizationId]
+              ),
+            ]);
+            if (!limit.rowCount || !limit.rows[0].enabled ||
+                (limit.rows[0].limit_value !== null &&
+                Number(count.rows[0].count) >= Number(limit.rows[0].limit_value))) {
+              throw new ManagementError(409, "Your current plan has reached its location limit.");
+            }
+            const created = await saasQuery<{ id: string }>(
+              `INSERT INTO store_locations(
+                 organization_id, store_id, name, country_code, province, city, area,
+                 address_line, postal_code, timezone
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+              [organizationId, storeId, location.name, location.countryCode, location.province, location.city,
+                location.area, location.addressLine, location.postalCode, location.timezone]
+            );
+            await writeAudit("store.location.created", userId, organizationId, "store_location", created.rows[0].id, { storeId, name: location.name });
+            return { message: "Location added." };
+          }
+
+          const locationId = positiveId(value.locationId);
+          if (!locationId) throw new ManagementError(400, "Choose a valid location.");
+          const updated = await saasQuery(
+            `UPDATE store_locations SET name = $4, country_code = $5, province = $6, city = $7,
+                    area = $8, address_line = $9, postal_code = $10, timezone = $11, updated_at = now()
+             WHERE organization_id = $1 AND store_id = $2 AND id = $3`,
+            [organizationId, storeId, locationId, location.name, location.countryCode, location.province,
+              location.city, location.area, location.addressLine, location.postalCode, location.timezone]
+          );
+          if (!updated.rowCount) throw new ManagementError(404, "Location not found.");
+          await writeAudit("store.location.updated", userId, organizationId, "store_location", String(locationId), { storeId, name: location.name });
+          return { message: "Location settings saved." };
+        }
+
+        if (action === "team.add") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
+          const email = typeof value.email === "string" ? value.email.trim().toLowerCase() : "";
+          const storeId = positiveId(value.storeId);
+          const roleId = positiveId(value.roleId);
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !storeId || !roleId) {
+            throw new ManagementError(400, "Enter an existing account email, store, and role.");
+          }
+          if (!user.stores.some((store) => store.id === storeId) && !orgPermission("stores.manage")) {
+            throw new ManagementError(403, "Choose one of your accessible stores.");
+          }
+          const target = await saasQuery<{ id: string }>(
+            "SELECT id FROM users WHERE lower(email) = $1 AND email_verified_at IS NOT NULL",
+            [email]
+          );
+          if (!target.rowCount) throw new ManagementError(404, "A verified account with that email was not found.");
+          const targetId = Number(target.rows[0].id);
+          if (targetId === userId) throw new ManagementError(400, "You are already a member of this organization.");
+          const role = await saasQuery(
+            "SELECT 1 FROM roles WHERE organization_id = $1 AND id = $2",
+            [organizationId, roleId]
+          );
+          const store = await saasQuery(
+            "SELECT 1 FROM stores WHERE organization_id = $1 AND id = $2 AND status = 'active'",
+            [organizationId, storeId]
+          );
+          if (!role.rowCount || !store.rowCount) throw new ManagementError(400, "Choose a valid role and active store.");
+          if (!await roleCanBeAssigned(roleId)) {
+            throw new ManagementError(403, "You cannot assign a role with permissions you do not have organization-wide.");
+          }
+          const existingMembership = await saasQuery<{ status: string }>(
+            "SELECT status FROM organization_memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE",
+            [organizationId, targetId]
+          );
+          if (!existingMembership.rowCount || existingMembership.rows[0].status !== "active") {
+            await lockActiveSubscription();
+            const [memberLimit, memberCount] = await Promise.all([
+              saasQuery<{ limit_value: string | null; enabled: boolean }>(
+                `SELECT pf.limit_value, pf.enabled FROM subscriptions s JOIN plan_features pf ON pf.plan_id = s.plan_id
+                 WHERE s.organization_id = $1 AND s.status IN ('trialing', 'active') AND pf.feature_key = 'members'`,
+                [organizationId]
+              ),
+              saasQuery<{ count: string }>(
+                "SELECT count(*) AS count FROM organization_memberships WHERE organization_id = $1 AND status = 'active'",
+                [organizationId]
+              ),
+            ]);
+            if (!memberLimit.rowCount || !memberLimit.rows[0].enabled ||
+                (memberLimit.rows[0].limit_value !== null &&
+                Number(memberCount.rows[0].count) >= Number(memberLimit.rows[0].limit_value))) {
+              throw new ManagementError(409, "Your current plan has reached its team member limit.");
+            }
+            if (existingMembership.rowCount) {
+              await saasQuery(
+                "UPDATE organization_memberships SET status = 'active' WHERE organization_id = $1 AND user_id = $2",
+                [organizationId, targetId]
+              );
+            } else {
+              await saasQuery(
+                "INSERT INTO organization_memberships(organization_id, user_id, status) VALUES ($1, $2, 'active')",
+                [organizationId, targetId]
+              );
+            }
+          }
+          await saasQuery(
+            `INSERT INTO store_memberships(organization_id, store_id, user_id, role_id)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (organization_id, store_id, user_id)
+             DO UPDATE SET role_id = EXCLUDED.role_id`,
+            [organizationId, storeId, targetId, roleId]
+          );
+          await writeAudit("team.member.added", userId, organizationId, "user", String(targetId), { storeId, roleId });
+          return { message: "Team member added to the selected store." };
+        }
+
+        if (action === "team.set-role") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
+          const targetId = positiveId(value.userId);
+          const storeId = positiveId(value.storeId);
+          const roleId = positiveId(value.roleId);
+          if (!targetId || !storeId || !roleId) throw new ManagementError(400, "Choose a member, store, and role.");
+          const [role, owner, member, store] = await Promise.all([
+            saasQuery("SELECT 1 FROM roles WHERE organization_id = $1 AND id = $2", [organizationId, roleId]),
+            saasQuery<{ owner_user_id: string }>("SELECT owner_user_id FROM organizations WHERE id = $1", [organizationId]),
+            saasQuery("SELECT 1 FROM organization_memberships WHERE organization_id = $1 AND user_id = $2 AND status = 'active'", [organizationId, targetId]),
+            saasQuery("SELECT 1 FROM stores WHERE organization_id = $1 AND id = $2 AND status = 'active'", [organizationId, storeId]),
+          ]);
+          if (!role.rowCount || !member.rowCount || !store.rowCount) throw new ManagementError(404, "Member, role, or active store not found.");
+          if (Number(owner.rows[0].owner_user_id) === targetId) throw new ManagementError(403, "The organization owner’s access cannot be changed here.");
+          if (!await roleCanBeAssigned(roleId)) {
+            throw new ManagementError(403, "You cannot assign a role with permissions you do not have organization-wide.");
+          }
+          await saasQuery(
+            `INSERT INTO store_memberships(organization_id, store_id, user_id, role_id)
+             SELECT $1, $2, $3, $4
+             WHERE EXISTS (SELECT 1 FROM stores WHERE organization_id = $1 AND id = $2)
+             ON CONFLICT (organization_id, store_id, user_id)
+             DO UPDATE SET role_id = EXCLUDED.role_id`,
+            [organizationId, storeId, targetId, roleId]
+          );
+          await writeAudit("team.member.role_changed", userId, organizationId, "user", String(targetId), { storeId, roleId });
+          return { message: "Member role updated." };
+        }
+
+        if (action === "team.remove") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
+          const targetId = positiveId(value.userId);
+          if (!targetId || targetId === userId) throw new ManagementError(400, "Choose another team member to remove.");
+          const owner = await saasQuery<{ owner_user_id: string }>(
+            "SELECT owner_user_id FROM organizations WHERE id = $1",
+            [organizationId]
+          );
+          if (Number(owner.rows[0].owner_user_id) === targetId) throw new ManagementError(403, "The organization owner cannot be removed.");
+          await saasQuery("DELETE FROM store_memberships WHERE organization_id = $1 AND user_id = $2", [organizationId, targetId]);
+          await saasQuery("DELETE FROM membership_roles WHERE organization_id = $1 AND user_id = $2", [organizationId, targetId]);
+          const removed = await saasQuery(
+            "UPDATE organization_memberships SET status = 'suspended' WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          if (!removed.rowCount) throw new ManagementError(404, "Team member not found.");
+          await writeAudit("team.member.suspended", userId, organizationId, "user", String(targetId));
+          return { message: "Team member access suspended." };
+        }
+
+        if (action === "role.create" || action === "role.update-permissions") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage roles.");
+          const name = typeof value.name === "string" ? value.name.trim() : "";
+          const description = typeof value.description === "string" ? value.description.trim().slice(0, 500) : "";
+          const keys = Array.isArray(value.permissions)
+            ? [...new Set(value.permissions.filter((permission): permission is string => typeof permission === "string"))]
+            : [];
+          if (keys.length > 30 || keys.some((key) => !orgPermission(key))) {
+            throw new ManagementError(403, "A role can only grant permissions you have organization-wide.");
+          }
+          const validPermissions = await saasQuery<{ key: string }>(
+            "SELECT key FROM permissions WHERE key = ANY($1::text[])",
+            [keys]
+          );
+          if (validPermissions.rowCount !== keys.length) throw new ManagementError(400, "Choose valid permissions.");
+          let roleId: number;
+          if (action === "role.create") {
+            if (!name || name.length > 80 || name.toLowerCase() === "owner") {
+              throw new ManagementError(400, "Enter a valid custom role name.");
+            }
+            const created = await saasQuery<{ id: string }>(
+              `INSERT INTO roles(organization_id, name, description)
+               VALUES ($1, $2, $3) RETURNING id`,
+              [organizationId, name, description || null]
+            );
+            roleId = Number(created.rows[0].id);
+          } else {
+            const existingId = positiveId(value.roleId);
+            if (!existingId) throw new ManagementError(400, "Choose a valid custom role.");
+            const role = await saasQuery<{ name: string }>(
+              "SELECT name FROM roles WHERE organization_id = $1 AND id = $2 FOR UPDATE",
+              [organizationId, existingId]
+            );
+            if (!role.rowCount || role.rows[0].name.toLowerCase() === "owner") {
+              throw new ManagementError(403, "The built-in Owner role cannot be edited.");
+            }
+            roleId = existingId;
+            if (name) {
+              await saasQuery(
+                "UPDATE roles SET name = $3, description = $4 WHERE organization_id = $1 AND id = $2",
+                [organizationId, roleId, name, description || null]
+              );
+            }
+            await saasQuery("DELETE FROM role_permissions WHERE organization_id = $1 AND role_id = $2", [organizationId, roleId]);
+          }
+          if (keys.length) {
+            await saasQuery(
+              `INSERT INTO role_permissions(organization_id, role_id, permission_id)
+               SELECT $1, $2, p.id FROM permissions p WHERE p.key = ANY($3::text[])`,
+              [organizationId, roleId, keys]
+            );
+          }
+          await writeAudit(action === "role.create" ? "team.role.created" : "team.role.permissions_updated", userId, organizationId, "role", String(roleId), { permissions: keys });
+          return { message: action === "role.create" ? "Role created." : "Role permissions saved." };
+        }
+
+        if (action === "settings.update") {
+          if (!orgPermission("stores.manage")) throw new ManagementError(403, "You do not have permission to update organization settings.");
+          const name = typeof value.name === "string" ? value.name.trim() : "";
+          const category = typeof value.category === "string" ? value.category : "";
+          const currency = typeof value.currency === "string" ? value.currency.trim().toUpperCase() : "";
+          const timezone = typeof value.timezone === "string" ? value.timezone.trim() : "";
+          if (!name || name.length > 120 ||
+              !["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"].includes(category) ||
+              !/^[A-Z]{3}$/.test(currency) || !validTimezone(timezone)) {
+            throw new ManagementError(400, "Enter a valid business name, category, currency, and timezone.");
+          }
+          await saasQuery(
+            `UPDATE organizations SET name = $2, business_category = $3,
+                    default_currency = $4, timezone = $5, updated_at = now()
+             WHERE id = $1`,
+            [organizationId, name, category, currency, timezone]
+          );
+          await writeAudit("organization.settings.updated", userId, organizationId, "organization", String(organizationId), { name, category, currency, timezone });
+          return { message: "Organization settings saved." };
+        }
+
+        throw new ManagementError(400, "That management action is not supported.");
+      })
+    );
+    return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
+  } catch (error) {
+    if (error instanceof ManagementError) return fail(error.status, error.message);
+    if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+      return fail(409, "A role, store, or storefront slug already exists.");
+    }
+    console.error("[saas manage POST] request failed:", error);
+    return fail(500, "We could not save these management settings.");
+  }
+}
+
+class ManagementError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
