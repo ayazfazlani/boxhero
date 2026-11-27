@@ -42,7 +42,10 @@ type Tenant = {
   store_count: number | string;
   product_count: number | string;
   movement_count: number | string;
+  role_count?: number | string;
+  owner_permissions?: string[];
 };
+type PermissionItem = { key: string; description: string };
 type PlatformUser = {
   id: number | string;
   name: string;
@@ -64,6 +67,7 @@ type AdminData = {
   metrics: Record<string, string | number>;
   tenants: Tenant[];
   plans: Plan[];
+  permissions?: PermissionItem[];
   users: PlatformUser[];
   activity: Array<Record<string, unknown>>;
   webhookEvents: Array<Record<string, unknown>>;
@@ -134,6 +138,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
   const [selectedTenantId, setSelectedTenantId] = useState("");
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [tenantStatus, setTenantStatus] = useState("active");
+  const [tenantPermissions, setTenantPermissions] = useState<string[]>([]);
   const [subscriptionForm, setSubscriptionForm] = useState({
     planId: "",
     status: "trialing",
@@ -175,6 +180,11 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
 
   const tenants = data?.tenants ?? [];
   const plans = data?.plans ?? [];
+  const allPermissions = data?.permissions ?? [];
+  const missingAccessCount = useMemo(
+    () => tenants.filter((tenant) => (tenant.owner_permissions?.length ?? 0) === 0).length,
+    [tenants]
+  );
   const selectedPlan = plans.find((plan) => String(plan.id) === selectedPlanId) ?? null;
   const filteredTenants = useMemo(() => {
     const search = tenantSearch.trim().toLocaleLowerCase();
@@ -214,6 +224,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
   useEffect(() => {
     if (!selectedTenant) return;
     setTenantStatus(selectedTenant.organization_status);
+    setTenantPermissions(selectedTenant.owner_permissions ?? []);
     setSubscriptionForm({
       planId: String(selectedTenant.plan_id ?? plans.find((plan) => plan.active)?.id ?? ""),
       status: selectedTenant.subscription_status ?? "incomplete",
@@ -234,6 +245,27 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
       prices: selectedPlan.prices.map((price) => ({ ...price })),
     });
   }, [editingPlanId, selectedPlan]);
+
+  async function runQuickAction(payload: Record<string, unknown>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/saas/super-admin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save this platform change.");
+      setNotice(result.message || "Platform settings saved.");
+      await loadData();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not save this platform change.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submitAction(event: FormEvent<HTMLFormElement>, payload: Record<string, unknown>) {
     event.preventDefault();
@@ -477,6 +509,19 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                   <strong>{activePanel === "subscriptions" ? "Subscriptions" : "Tenants"}</strong>
                   <span>{visibleTenants.length} / {tenants.length}</span>
                 </div>
+                {activePanel === "tenants" && missingAccessCount > 0 && (
+                  <div className="saas-admin-bulk-bar">
+                    <span>{missingAccessCount} tenant{missingAccessCount === 1 ? "" : "s"} missing default role permissions</span>
+                    <button
+                      type="button"
+                      className="button primary small"
+                      disabled={busy}
+                      onClick={() => void runQuickAction({ action: "tenant.assign-access", bulkMissing: true })}
+                    >
+                      Fix all missing access
+                    </button>
+                  </div>
+                )}
                 <label className="search-field saas-admin-search">
                   <span aria-hidden="true">⌕</span>
                   <input type="search" aria-label={activePanel === "subscriptions" ? "Search subscriptions" : "Search tenants"} placeholder="Search tenant, owner, plan…" value={tenantSearch} onChange={(event) => setTenantSearch(event.target.value)} />
@@ -493,7 +538,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                       <span className="saas-admin-tenant-copy">
                         <strong>{tenant.name}</strong>
                         <small>{tenant.owner_email}</small>
-                        <small>{tenant.plan_name ?? "No plan"} · {tenant.subscription_status ?? "No subscription"}</small>
+                        <small>{tenant.plan_name ?? "No plan"} · {tenant.subscription_status ?? "No subscription"}{(tenant.owner_permissions?.length ?? 0) === 0 ? " · 0 perms" : ""}</small>
                       </span>
                       <span className={`saas-admin-status ${tenant.organization_status}`}>{tenant.organization_status}</span>
                     </button>
@@ -515,6 +560,8 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                         <span>Stores<strong>{displayNumber(selectedTenant.store_count)}</strong></span>
                         <span>Products<strong>{displayNumber(selectedTenant.product_count)}</strong></span>
                         <span>Movements (30d)<strong>{displayNumber(selectedTenant.movement_count)}</strong></span>
+                        <span>Roles<strong>{displayNumber(selectedTenant.role_count ?? 0)}</strong></span>
+                        <span>Owner permissions<strong>{(selectedTenant.owner_permissions ?? []).length} / {allPermissions.length}</strong></span>
                         <span>Created<strong>{displayDate(selectedTenant.created_at)}</strong></span>
                       </div>
                       {activePanel === "tenants" && <form className="saas-admin-form saas-admin-inline-form" onSubmit={(event) => void submitAction(event, {
@@ -526,6 +573,86 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                         <button className="button" disabled={busy || tenantStatus === selectedTenant.organization_status}>Save tenant status</button>
                       </form>}
                     </section>
+                    {activePanel === "tenants" && (
+                      <section className="saas-card">
+                        <div className="saas-section-heading">
+                          <div>
+                            <span className="muted">ACCESS &amp; DEFAULT ROLE</span>
+                            <h2>Owner role &amp; permissions</h2>
+                            <small>Assigns the default Owner role, links the owner to all stores, and sets permissions.</small>
+                          </div>
+                          <div className="saas-admin-actions">
+                            <button
+                              type="button"
+                              className="text-button"
+                              disabled={busy}
+                              onClick={() => setTenantPermissions(allPermissions.map((permission) => permission.key))}
+                            >
+                              Select all
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              disabled={busy}
+                              onClick={() => setTenantPermissions([])}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+                        <form
+                          className="saas-admin-form"
+                          onSubmit={(event) => void submitAction(event, {
+                            action: "tenant.assign-access",
+                            organizationId: selectedTenant.id,
+                            permissions: tenantPermissions,
+                          })}
+                        >
+                          <div className="saas-admin-permissions-grid">
+                            {allPermissions.map((permission) => {
+                              const checked = tenantPermissions.includes(permission.key);
+                              return (
+                                <label className="saas-admin-permission-item" key={permission.key}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(event) => {
+                                      setTenantPermissions((current) =>
+                                        event.target.checked
+                                          ? [...new Set([...current, permission.key])]
+                                          : current.filter((key) => key !== permission.key)
+                                      );
+                                    }}
+                                  />
+                                  <span>
+                                    <strong>{permission.key}</strong>
+                                    <small>{permission.description}</small>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <div className="saas-admin-actions">
+                            <button type="submit" className="button primary" disabled={busy}>
+                              {busy ? "Saving…" : "Save Default Role & Permissions"}
+                            </button>
+                            {(selectedTenant.owner_permissions ?? []).length < allPermissions.length && (
+                              <button
+                                type="button"
+                                className="button"
+                                disabled={busy}
+                                onClick={() => void runQuickAction({
+                                  action: "tenant.assign-access",
+                                  organizationId: selectedTenant.id,
+                                })}
+                              >
+                                Assign Default Role &amp; All Permissions
+                              </button>
+                            )}
+                          </div>
+                        </form>
+                      </section>
+                    )}
                     {activePanel === "subscriptions" && <section className="saas-card">
                       <div className="saas-section-heading"><div><span className="muted">SUBSCRIPTION</span><h2>{selectedTenant.plan_name ?? "No plan"} · {selectedTenant.subscription_status ?? "Not configured"}</h2></div></div>
                       <div className="saas-subscription-meta">

@@ -5,6 +5,7 @@ import {
   withSaasPlatformAdmin,
 } from "@/lib/saas-platform-admin";
 import { saasQuery, saasTransaction } from "@/lib/saas-db";
+import { assignTenantDefaultAccess } from "@/lib/saas-tenant-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,7 +79,7 @@ export async function GET() {
     if (!user.isPlatformAdmin) return fail(403, "Super Admin access is not enabled for this account.");
 
     const result = await withSaasPlatformAdmin(user.id, async () => {
-      const [metrics, tenants, plans, users, activity, webhookEvents] = await Promise.all([
+      const [metrics, tenants, plans, permissions, users, activity, webhookEvents] = await Promise.all([
         saasQuery(
           `SELECT
              (SELECT count(*) FROM organizations) AS organizations,
@@ -105,7 +106,22 @@ export async function GET() {
                   (SELECT count(*) FROM products pr
                    WHERE pr.organization_id = o.id AND pr.status = 'active') AS product_count,
                   (SELECT count(*) FROM inventory_movements im
-                   WHERE im.organization_id = o.id AND im.created_at >= now() - interval '30 days') AS movement_count
+                   WHERE im.organization_id = o.id AND im.created_at >= now() - interval '30 days') AS movement_count,
+                  (SELECT count(*) FROM roles r
+                   WHERE r.organization_id = o.id) AS role_count,
+                  COALESCE((
+                    SELECT array_agg(DISTINCT p.key ORDER BY p.key)
+                    FROM role_permissions rp
+                    JOIN permissions p ON p.id = rp.permission_id
+                    WHERE rp.organization_id = o.id
+                      AND rp.role_id IN (
+                        SELECT mr.role_id FROM membership_roles mr
+                        WHERE mr.organization_id = o.id AND mr.user_id = o.owner_user_id
+                        UNION
+                        SELECT sm.role_id FROM store_memberships sm
+                        WHERE sm.organization_id = o.id AND sm.user_id = o.owner_user_id AND sm.role_id IS NOT NULL
+                      )
+                  ), ARRAY[]::text[]) AS owner_permissions
            FROM organizations o
            JOIN users owner ON owner.id = o.owner_user_id
            LEFT JOIN subscriptions s ON s.organization_id = o.id
@@ -129,6 +145,9 @@ export async function GET() {
                     FROM billing_prices bp WHERE bp.plan_id = p.id
                   ), '[]'::jsonb) AS prices
            FROM plans p ORDER BY p.sort_order, p.id`
+        ),
+        saasQuery(
+          `SELECT key, description FROM permissions ORDER BY key`
         ),
         saasQuery(
           `SELECT u.id, u.name, u.email, u.email_verified_at, u.created_at,
@@ -167,6 +186,7 @@ export async function GET() {
         metrics: metrics.rows[0],
         tenants: tenants.rows,
         plans: plans.rows,
+        permissions: permissions.rows,
         users: users.rows.map((platformUser) => ({
           ...platformUser,
           is_environment_admin: isDevelopmentSaasSuperAdmin(String(platformUser.email)),
@@ -219,6 +239,76 @@ export async function POST(request: Request) {
         return { message: "Tenant status updated." };
       }
 
+      if (value.action === "tenant.assign-access") {
+        if (value.bulkMissing === true) {
+          const missing = await saasQuery<{ id: string }>(
+            `SELECT o.id
+             FROM organizations o
+             WHERE NOT EXISTS (
+               SELECT 1 FROM role_permissions rp
+               JOIN membership_roles mr
+                 ON mr.organization_id = rp.organization_id AND mr.role_id = rp.role_id
+               WHERE rp.organization_id = o.id AND mr.user_id = o.owner_user_id
+             )
+             ORDER BY o.id`
+          );
+          let updatedCount = 0;
+          for (const row of missing.rows) {
+            const orgId = Number(row.id);
+            const assigned = await assignTenantDefaultAccess(orgId);
+            await writePlatformAudit(
+              user.id,
+              "platform.tenant.default_access_assigned",
+              "organization",
+              String(orgId),
+              {
+                role: assigned.roleName,
+                permissionCount: assigned.permissionKeys.length,
+                storesLinked: assigned.storesLinked,
+                bulk: true,
+              },
+              orgId
+            );
+            updatedCount += 1;
+          }
+          return {
+            message: updatedCount
+              ? `Assigned default Owner role and permissions to ${updatedCount} tenant${updatedCount === 1 ? "" : "s"}.`
+              : "All tenants already have default role permissions assigned.",
+          };
+        }
+
+        const organizationId = positiveId(value.organizationId);
+        if (!organizationId) {
+          throw new AdminRequestError(400, "Choose a valid tenant.");
+        }
+        const permissionKeys = Array.isArray(value.permissions)
+          ? [...new Set(value.permissions.filter((item): item is string => typeof item === "string"))]
+          : undefined;
+        try {
+          const assigned = await assignTenantDefaultAccess(organizationId, permissionKeys);
+          await writePlatformAudit(
+            user.id,
+            "platform.tenant.default_access_assigned",
+            "organization",
+            String(organizationId),
+            {
+              role: assigned.roleName,
+              permissions: assigned.permissionKeys,
+              storesLinked: assigned.storesLinked,
+              subscriptionCreated: assigned.subscriptionCreated,
+            },
+            organizationId
+          );
+          return {
+            message: `Assigned ${assigned.roleName} role with ${assigned.permissionKeys.length} permission${assigned.permissionKeys.length === 1 ? "" : "s"}.`,
+          };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Could not assign tenant access.";
+          throw new AdminRequestError(msg === "Tenant not found." ? 404 : 400, msg);
+        }
+      }
+
       if (value.action === "subscription.update") {
         const organizationId = positiveId(value.organizationId);
         const planId = positiveId(value.planId);
@@ -239,13 +329,19 @@ export async function POST(request: Request) {
           throw new AdminRequestError(400, "Enter a valid subscription period end date.");
         }
         const updated = await saasQuery<{ id: string }>(
-          `UPDATE subscriptions
-           SET plan_id = $2, status = $3, current_period_end = $4,
-               cancel_at_period_end = $5, updated_at = now()
-           WHERE organization_id = $1 RETURNING id`,
+          `INSERT INTO subscriptions(
+             organization_id, plan_id, status, current_period_start, current_period_end, cancel_at_period_end
+           )
+           VALUES ($1, $2, $3, now(), $4, $5)
+           ON CONFLICT (organization_id) DO UPDATE
+             SET plan_id = EXCLUDED.plan_id,
+                 status = EXCLUDED.status,
+                 current_period_end = EXCLUDED.current_period_end,
+                 cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+                 updated_at = now()
+           RETURNING id`,
           [organizationId, planId, status, periodEnd, cancelAtPeriodEnd]
         );
-        if (!updated.rowCount) throw new AdminRequestError(404, "Subscription not found for this tenant.");
         await writePlatformAudit(user.id, "platform.subscription.updated", "subscription",
           updated.rows[0].id, { planId, status, currentPeriodEnd: periodEnd?.toISOString() ?? null, cancelAtPeriodEnd }, organizationId);
         return { message: "Subscription record updated." };
