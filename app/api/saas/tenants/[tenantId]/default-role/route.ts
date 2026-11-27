@@ -1,6 +1,7 @@
 // app/api/saas/tenants/[tenantId]/default-role/route.ts
 import { withSaasPlatformAdmin } from "@/lib/saas-platform-admin";
 import { saasQuery } from "@/lib/saas-db";
+import { NextRequest } from "next/server";
 
 /**
  * Assign the platform's default role to a tenant.
@@ -11,7 +12,7 @@ import { saasQuery } from "@/lib/saas-db";
  *   – If omitted, the built‑in DEFAULT_ROLE constant is used.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ tenantId: string }> }) {
-  const { tenantId: tenantIdStr } = await context.params;
+  const { tenantId: tenantIdStr } = await params;
   const tenantId = Number(tenantIdStr);
 
 
