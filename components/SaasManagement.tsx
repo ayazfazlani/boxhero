@@ -444,7 +444,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                         const existing = data.categoryChoices.find((choice) => choice.name === categoryName);
                         setStoreForm({ ...storeForm, categoryName, ...(existing ? { category: existing.business_category } : {}) });
                       }} placeholder="Choose or type a category" /></label>
-                      <datalist id="store-category-choices">{data.categoryChoices.map((choice) => <option key={choice.name} value={choice.name} />)}</datalist>
+                      <datalist id="store-category-choices">{data.categoryChoices.map((choice, i) => <option key={`${choice.name}-${i}`} value={choice.name} />)}</datalist>
                       <label>Inventory category<select value={storeForm.category} onChange={(event) => setStoreForm({ ...storeForm, category: event.target.value })}>
                         {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                       </select></label>
@@ -798,7 +798,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                       const existing = data.categoryChoices.find((choice) => choice.name === categoryName);
                       setCreateStoreForm({ ...createStoreForm, categoryName, ...(existing ? { category: existing.business_category } : {}) });
                     }} placeholder="Choose or type a category" /></label>
-                    <datalist id="create-store-category-choices">{data.categoryChoices.map((choice) => <option key={choice.name} value={choice.name} />)}</datalist>
+                    <datalist id="create-store-category-choices">{data.categoryChoices.map((choice, i) => <option key={`${choice.name}-${i}`} value={choice.name} />)}</datalist>
                     <label>Inventory category<select value={createStoreForm.category} onChange={(event) => setCreateStoreForm({ ...createStoreForm, category: event.target.value })}>{categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
                     <label>Currency<select required value={createStoreForm.currency} onChange={(event) => setCreateStoreForm({ ...createStoreForm, currency: event.target.value })}>
                       {!saasCurrencies.some(([code]) => code === createStoreForm.currency) && <option value={createStoreForm.currency}>{createStoreForm.currency}</option>}

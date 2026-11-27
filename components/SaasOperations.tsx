@@ -168,7 +168,7 @@ export function SaasOperations({
   const [coDiscountType, setCoDiscountType] = useState<"percent" | "fixed">("percent");
   const [coDiscountValue, setCoDiscountValue] = useState("");
   const [coTaxRate, setCoTaxRate] = useState("0");
-  const [coPaymentMethod, setCoPaymentMethod] = useState<"cash" | "card" | "bank_transfer" | "mobile_wallet">("cash");
+  const [coPaymentMethod, setCoPaymentMethod] = useState<"cash" | "card" | "bank_transfer" | "mobile_wallet" | "credit">("cash");
   const [coPaidAmount, setCoPaidAmount] = useState("");
   const [coNotes, setCoNotes] = useState("");
 
