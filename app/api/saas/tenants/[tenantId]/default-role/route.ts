@@ -10,8 +10,11 @@ import { saasQuery } from "@/lib/saas-db";
  * Body (optional): { role?: string }
  *   – If omitted, the built‑in DEFAULT_ROLE constant is used.
  */
-export async function POST(request: Request, { params }: { params: { tenantId: string } }) {
-  const tenantId = Number(params.tenantId);
+export async function POST(request: NextRequest, { params }: { params: Promise<{ tenantId: string }> }) {
+  const { tenantId: tenantIdStr } = await context.params;
+  const tenantId = Number(tenantIdStr);
+
+
   if (!Number.isInteger(tenantId) || tenantId <= 0) {
     return new Response(JSON.stringify({ error: "Invalid tenant id" }), { status: 400 });
   }
