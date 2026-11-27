@@ -46,8 +46,10 @@ export async function GET(
       await saasQuery("SELECT set_config('app.tenant_id', $1, true)", [String(organizationId)]);
       const [store, locations, products] = await Promise.all([
         saasQuery(
-          `SELECT s.id, COALESCE(fs.name, s.name) AS name,
+          `SELECT s.id, COALESCE(fs.name, s.name) AS name, s.slug AS store_slug,
                   s.category_name, s.business_category, s.default_currency,
+                  COALESCE(s.settings->>'whatsapp', '') AS whatsapp_phone,
+                  fs.slug AS storefront_slug,
                   fs.description, fs.seo_title, fs.seo_description,
                   fs.logo_url, fs.banner_url
            FROM stores s
@@ -57,7 +59,7 @@ export async function GET(
           [organizationId, storeId]
         ),
         saasQuery(
-          `SELECT l.id, l.name, l.city, l.country_code
+          `SELECT l.id, l.name, l.city, l.country_code, l.address_line, l.area, l.province
            FROM store_locations l
            JOIN storefronts fs ON fs.organization_id = l.organization_id
              AND fs.store_id = l.store_id
@@ -72,7 +74,7 @@ export async function GET(
           `SELECT p.id AS product_id, p.name,
                   COALESCE(p.public_description, p.description) AS description,
                   p.brand, p.category_name, p.public_slug,
-                  p.featured_image_url,
+                  p.featured_image_url, p.seo_title, p.seo_description,
                   v.id AS variant_id, v.sku, v.options, v.price, v.currency,
                   COALESCE((
                     SELECT sum(ib.quantity)
@@ -85,7 +87,12 @@ export async function GET(
                       AND fs.published = true
                       AND COALESCE(fs.settings->'locationIds', '[]'::jsonb)
                         @> to_jsonb(ib.location_id)
-                  ), 0) AS quantity
+                  ), 0) AS quantity,
+                  COALESCE((
+                    SELECT jsonb_agg(jsonb_build_object('location_id', ib.location_id, 'quantity', ib.quantity))
+                    FROM inventory_balances ib
+                    WHERE ib.variant_id = v.id
+                  ), '[]'::jsonb) AS stock_by_location
            FROM products p
            JOIN product_variants v ON v.organization_id = p.organization_id
              AND v.store_id = p.store_id AND v.product_id = p.id

@@ -48,6 +48,8 @@ type PlatformUser = {
   name: string;
   email: string;
   email_verified_at: string | null;
+  is_platform_admin: boolean;
+  is_environment_admin: boolean;
   created_at: string;
   active_membership_count: number | string;
   organizations: Array<{
@@ -584,6 +586,41 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                         <span>Joined<strong>{displayDate(platformUser.created_at)}</strong></span>
                         <span>Active memberships<strong>{displayNumber(platformUser.active_membership_count)}</strong></span>
                       </div>
+                      <form
+                        className="saas-admin-membership-row"
+                        onSubmit={(event) => void submitAction(event, {
+                          action: "user.platform-admin.update",
+                          userId: platformUser.id,
+                          isPlatformAdmin: !platformUser.is_platform_admin,
+                        })}
+                      >
+                        <span>
+                          <strong>Super Admin access</strong>
+                          <small>
+                            {platformUser.is_platform_admin
+                              ? platformUser.is_environment_admin
+                                ? "Database administrator · also in development allowlist"
+                                : "Database administrator"
+                              : platformUser.is_environment_admin
+                                ? "Development environment allowlist"
+                                : "Standard account"}
+                          </small>
+                        </span>
+                        <span className={`saas-admin-status ${platformUser.is_platform_admin || platformUser.is_environment_admin ? "active" : "suspended"}`}>
+                          {platformUser.is_platform_admin || platformUser.is_environment_admin ? "Super Admin" : "Standard"}
+                        </span>
+                        {platformUser.is_environment_admin && !platformUser.is_platform_admin ? (
+                          <span className="saas-admin-owner-label">Managed by development environment</span>
+                        ) : (
+                          <button
+                            type="submit"
+                            className={`button${platformUser.is_platform_admin ? "" : " primary"}`}
+                            disabled={busy || !platformUser.email_verified_at || (platformUser.is_platform_admin && Number(platformUser.id) === user.id)}
+                          >
+                            {platformUser.is_platform_admin ? "Revoke Super Admin" : "Make Super Admin"}
+                          </button>
+                        )}
+                      </form>
                       <div className="saas-admin-user-organizations">
                         <strong>Tenant memberships</strong>
                         {!platformUser.organizations.length ? (

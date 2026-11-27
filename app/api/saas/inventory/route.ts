@@ -285,37 +285,81 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(locationId) || locationId < 1) {
         return fail(400, "Choose a location in this store.");
       }
-      const items: Array<{ variantId: number; quantity: number }> = [];
+      const items: Array<{ variantId: number; quantity: number; unitPrice?: number }> = [];
       const seenVariantIds = new Set<number>();
       for (const candidate of value.items) {
         if (!isRecord(candidate)) return fail(400, "Enter valid selected product quantities.");
         const variantId = Number(candidate.variantId);
         const quantity = Number(candidate.quantity);
+        const rawUnitPrice = candidate.unitPrice;
+        const unitPrice =
+          rawUnitPrice === undefined || rawUnitPrice === null || rawUnitPrice === ""
+            ? undefined
+            : Number(rawUnitPrice);
         if (
           !Number.isSafeInteger(variantId) ||
           variantId < 1 ||
           !Number.isInteger(quantity) ||
           quantity < 1 ||
           quantity > 1_000_000 ||
-          seenVariantIds.has(variantId)
+          seenVariantIds.has(variantId) ||
+          (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0))
         ) {
-          return fail(400, "Each selected product needs a unique variant and a positive whole-number quantity.");
+          return fail(400, "Each selected product needs a unique variant, a positive whole-number quantity, and a valid price.");
         }
         seenVariantIds.add(variantId);
-        items.push({ variantId, quantity });
+        items.push({ variantId, quantity, unitPrice });
+      }
+
+      const billingRaw = isRecord(value.billing) ? value.billing : {};
+      const discountType = billingRaw.discountType === "percent" ? "percent" : "fixed";
+      const discountValue =
+        billingRaw.discountValue === undefined || billingRaw.discountValue === ""
+          ? 0
+          : Number(billingRaw.discountValue);
+      const taxRate =
+        billingRaw.taxRate === undefined || billingRaw.taxRate === ""
+          ? 0
+          : Number(billingRaw.taxRate);
+      const paymentMethod = ["cash", "card", "online", "credit"].includes(String(billingRaw.paymentMethod))
+        ? String(billingRaw.paymentMethod)
+        : "cash";
+      const paidAmountInput =
+        billingRaw.paidAmount === undefined || billingRaw.paidAmount === null || billingRaw.paidAmount === ""
+          ? null
+          : Number(billingRaw.paidAmount);
+      const customerName = typeof billingRaw.customerName === "string" ? billingRaw.customerName.trim().slice(0, 120) : "";
+      const customerPhone = typeof billingRaw.customerPhone === "string" ? billingRaw.customerPhone.trim().slice(0, 40) : "";
+      const notes = typeof billingRaw.notes === "string" ? billingRaw.notes.trim().slice(0, 400) : "";
+
+      if (
+        !Number.isFinite(discountValue) ||
+        discountValue < 0 ||
+        (discountType === "percent" && discountValue > 100) ||
+        !Number.isFinite(taxRate) ||
+        taxRate < 0 ||
+        taxRate > 100 ||
+        (paidAmountInput !== null && (!Number.isFinite(paidAmountInput) || paidAmountInput < 0))
+      ) {
+        return fail(400, "Enter valid discount, tax, and payment amounts.");
       }
 
       try {
         return await withSaasTenant(user.organization.id, user.id, async () =>
           saasTransaction(async () => {
-            const location = await saasQuery(
-              `SELECT 1 FROM store_locations
+            const location = await saasQuery<{ name: string; city: string | null }>(
+              `SELECT name, city FROM store_locations
                WHERE organization_id = $1 AND store_id = $2 AND id = $3`,
               [user.organization.id, storeId, locationId]
             );
             if (!location.rowCount) {
               throw new InventoryRequestError("Choose a location in this store.", 400);
             }
+            const storeInfo = await saasQuery<{ name: string; default_currency: string }>(
+              `SELECT name, default_currency FROM stores
+               WHERE organization_id = $1 AND id = $2 AND status = 'active'`,
+              [user.organization.id, storeId]
+            );
 
             const variantIds = items.map((item) => item.variantId);
             const validVariants = await saasQuery<{ id: string }>(
@@ -327,8 +371,16 @@ export async function POST(request: Request) {
             if (validVariants.rowCount !== items.length) {
               throw new InventoryRequestError("One or more selected products are no longer available.", 409);
             }
-            const activeProducts = await saasQuery<{ variant_id: string }>(
-              `SELECT v.id AS variant_id FROM product_variants v
+            const activeProducts = await saasQuery<{
+              variant_id: string;
+              product_name: string;
+              sku: string | null;
+              options: Record<string, string>;
+              price: string;
+              currency: string;
+            }>(
+              `SELECT v.id AS variant_id, p.name AS product_name, v.sku, v.options, v.price, v.currency
+               FROM product_variants v
                JOIN products p ON p.organization_id = v.organization_id
                  AND p.store_id = v.store_id AND p.id = v.product_id
                WHERE v.organization_id = $1 AND v.store_id = $2
@@ -338,6 +390,9 @@ export async function POST(request: Request) {
             if (activeProducts.rowCount !== items.length) {
               throw new InventoryRequestError("One or more selected products are no longer available.", 409);
             }
+            const variantMetaById = new Map(
+              activeProducts.rows.map((row) => [Number(row.variant_id), row])
+            );
 
             const quantityByVariant = new Map<number, number>();
             if (batchKind === "sale") {
@@ -401,6 +456,128 @@ export async function POST(request: Request) {
               quantityByVariant.set(item.variantId, Number(balance.rows[0].quantity));
             }
 
+            let receipt: Record<string, unknown> | null = null;
+            if (batchKind === "sale") {
+              const currency =
+                storeInfo.rows[0]?.default_currency ??
+                activeProducts.rows[0]?.currency ??
+                "USD";
+              const receiptItems = items.map((item) => {
+                const meta = variantMetaById.get(item.variantId)!;
+                const unitPrice = item.unitPrice !== undefined ? item.unitPrice : Number(meta.price);
+                const lineTotal = unitPrice * item.quantity;
+                return {
+                  variantId: item.variantId,
+                  productName: meta.product_name,
+                  sku: meta.sku,
+                  options: meta.options ?? {},
+                  quantity: item.quantity,
+                  unitPrice,
+                  lineTotal,
+                };
+              });
+              const subtotal = receiptItems.reduce((sum, item) => sum + item.lineTotal, 0);
+              const rawDiscount =
+                discountType === "percent" ? (subtotal * discountValue) / 100 : discountValue;
+              const discountTotal = Math.min(subtotal, Math.max(0, Number(rawDiscount.toFixed(2))));
+              const taxableAmount = Math.max(0, subtotal - discountTotal);
+              const taxTotal = Number(((taxableAmount * taxRate) / 100).toFixed(2));
+              const total = Number((taxableAmount + taxTotal).toFixed(2));
+              const paidAmount =
+                paidAmountInput !== null
+                  ? Number(paidAmountInput.toFixed(2))
+                  : paymentMethod === "credit"
+                    ? 0
+                    : total;
+              const changeAmount = Math.max(0, Number((paidAmount - total).toFixed(2)));
+              const balanceDue = Math.max(0, Number((total - paidAmount).toFixed(2)));
+
+              let customerId: number | null = null;
+              if (customerName || customerPhone) {
+                const customer = await saasQuery<{ id: string }>(
+                  `INSERT INTO customers(organization_id, store_id, name, phone)
+                   VALUES ($1, $2, $3, $4) RETURNING id`,
+                  [
+                    user.organization.id,
+                    storeId,
+                    customerName || "Walk-in Customer",
+                    customerPhone || null,
+                  ]
+                );
+                customerId = Number(customer.rows[0].id);
+              }
+
+              const orderNumber = `POS-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+              const order = await saasQuery<{ id: string; order_number: string; created_at: string }>(
+                `INSERT INTO orders(
+                   organization_id, store_id, location_id, customer_id, order_number,
+                   source, status, currency, subtotal, discount_total, tax_total, total,
+                   payment_method, paid_amount, change_amount, notes
+                 ) VALUES ($1, $2, $3, $4, $5, 'pos', 'confirmed', $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                 RETURNING id, order_number, created_at`,
+                [
+                  user.organization.id,
+                  storeId,
+                  locationId,
+                  customerId,
+                  orderNumber,
+                  currency,
+                  subtotal,
+                  discountTotal,
+                  taxTotal,
+                  total,
+                  paymentMethod,
+                  paidAmount,
+                  changeAmount,
+                  notes || null,
+                ]
+              );
+              const orderId = Number(order.rows[0].id);
+              for (const line of receiptItems) {
+                await saasQuery(
+                  `INSERT INTO order_items(
+                     organization_id, store_id, order_id, variant_id, product_name,
+                     variant_options, quantity, unit_price, line_total
+                   ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)`,
+                  [
+                    user.organization.id,
+                    storeId,
+                    orderId,
+                    line.variantId,
+                    line.productName,
+                    JSON.stringify(line.options),
+                    line.quantity,
+                    line.unitPrice,
+                    line.lineTotal,
+                  ]
+                );
+              }
+              receipt = {
+                orderId,
+                orderNumber: order.rows[0].order_number,
+                createdAt: order.rows[0].created_at,
+                status: "confirmed",
+                storeName: storeInfo.rows[0]?.name ?? "Store",
+                locationName: location.rows[0].name,
+                locationCity: location.rows[0].city,
+                cashierName: user.name,
+                customerName: customerName || null,
+                customerPhone: customerPhone || null,
+                currency,
+                subtotal,
+                discountTotal,
+                taxRate,
+                taxTotal,
+                total,
+                paymentMethod,
+                paidAmount,
+                changeAmount,
+                balanceDue,
+                notes: notes || null,
+                items: receiptItems,
+              };
+            }
+
             await saasQuery(
               `INSERT INTO audit_events(organization_id, actor_user_id, action, resource_type, metadata)
                VALUES ($1, $2, $3, 'inventory', $4::jsonb)`,
@@ -419,6 +596,7 @@ export async function POST(request: Request) {
                   quantity: item.quantity,
                   balance: quantityByVariant.get(item.variantId),
                 })),
+                ...(receipt ? { receipt } : {}),
               },
               { headers: { "cache-control": "no-store" } }
             );

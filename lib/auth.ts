@@ -28,34 +28,49 @@ export async function getUserById(id: number): Promise<AppUser | null> {
   const record = (await get(
     "SELECT id, name, email, current_team_id FROM users WHERE id = ?",
     id
-  )) as any;
+  ).catch(() => null)) as any;
   if (!record) return null;
 
-  const roles = (await all(
-    `SELECT r.name FROM roles r
-     JOIN model_has_roles mr ON mr.role_id = r.id
-     WHERE mr.model_id = ? AND mr.model_type = ?`,
-    id,
-    userModelType
-  )) as { name: string }[];
+  let roles: { name: string }[] = [];
+  try {
+    roles = (await all(
+      `SELECT r.name FROM roles r
+       JOIN model_has_roles mr ON mr.role_id = r.id
+       WHERE mr.model_id = ? AND mr.model_type = ?`,
+      id,
+      userModelType
+    )) as { name: string }[];
+  } catch {
+    roles = [];
+  }
 
-  const permissions = (await all(
-    `SELECT DISTINCT p.name FROM permissions p
-     LEFT JOIN role_has_permissions rp ON rp.permission_id = p.id
-     LEFT JOIN model_has_roles mr ON mr.role_id = rp.role_id
-     LEFT JOIN model_has_permissions mp ON mp.permission_id = p.id
-     WHERE (mr.model_id = ? AND mr.model_type = ?)
-        OR (mp.model_id = ? AND mp.model_type = ?)`,
-    id,
-    userModelType,
-    id,
-    userModelType
-  )) as { name: string }[];
+  let permissions: { name: string }[] = [];
+  try {
+    permissions = (await all(
+      `SELECT DISTINCT p.name FROM permissions p
+       LEFT JOIN role_has_permissions rp ON rp.permission_id = p.id
+       LEFT JOIN model_has_roles mr ON mr.role_id = rp.role_id
+       LEFT JOIN model_has_permissions mp ON mp.permission_id = p.id
+       WHERE (mr.model_id = ? AND mr.model_type = ?)
+          OR (mp.model_id = ? AND mp.model_type = ?)`,
+      id,
+      userModelType,
+      id,
+      userModelType
+    )) as { name: string }[];
+  } catch {
+    permissions = [];
+  }
 
-  const teams = (await all(
-    "SELECT team_id FROM team_user WHERE user_id = ?",
-    id
-  )) as { team_id: number | string }[];
+  let teams: { team_id: number | string }[] = [];
+  try {
+    teams = (await all(
+      "SELECT team_id FROM team_user WHERE user_id = ?",
+      id
+    )) as { team_id: number | string }[];
+  } catch {
+    teams = [];
+  }
   const teamIds = [...new Set(teams.map((t) => Number(t.team_id)))];
   const isSuperAdmin = roles.some((r) => r.name === "super admin");
 

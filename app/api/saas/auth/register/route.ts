@@ -10,6 +10,7 @@ import {
 import { createSaasSession } from "@/lib/saas-auth";
 import { sendSaasVerificationEmail } from "@/lib/saas-mail";
 import { saasDatabaseSetupError } from "@/lib/saas-errors";
+import { isDevelopmentSaasSuperAdmin } from "@/lib/saas-platform-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
         {
           accountCreated: true,
           verificationRequired: false,
+          isPlatformAdmin: isDevelopmentSaasSuperAdmin(input.email),
           tenantSubdomain: account.tenantSubdomain,
           message: "Your account was created and activated for development.",
         },

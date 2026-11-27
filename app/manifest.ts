@@ -2,13 +2,13 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Jami Trading",
-    short_name: "Jami Trading",
-    description: "Jami Trading inventory, stock, transactions, and analytics management system.",
+    name: "POS for Shops — Modern POS & Multi-Branch Inventory",
+    short_name: "POS for Shops",
+    description: "High-speed retail billing, barcode scanning, multi-location stock sync, and instant customer-facing storefronts.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f5f7f6",
-    theme_color: "#157b55",
+    background_color: "#ffffff",
+    theme_color: "#10b981",
     orientation: "any",
     icons: [
       {

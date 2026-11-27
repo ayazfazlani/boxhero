@@ -45,9 +45,9 @@ The migration runner loads `.env.local` and reads only `SAAS_MIGRATIONS_DATABASE
 
 ### Platform Super Admin
 
-The platform Super Admin is separate from tenant-owned roles and has its own standalone interface at `/platform-admin`, outside the tenant workspace sidebar. Set `SAAS_SUPER_ADMIN_EMAILS` to a comma-separated list of verified SaaS account emails in `.env.local` (the local development account is configured in this workspace). Restart the app after changing environment settings.
+The platform Super Admin is separate from tenant-owned roles and has its own standalone interface at `/platform-admin`, outside the tenant workspace sidebar. In development, set `SAAS_SUPER_ADMIN_EMAILS` to a comma-separated list of verified SaaS account emails in `.env.local`; restart the app after changing environment settings. This allowlist is ignored in production, where verified users' access is read from the `platform_admins` table.
 
-Before using the panel, run `npm run db:migrate` with `SAAS_MIGRATIONS_DATABASE_URL` set to the schema-owner PostgreSQL URL. Migration `0002_platform_admin_rls.sql` adds the audited platform-admin table and explicit RLS checks for cross-tenant operations. Never set the allowlist based on a request parameter or tenant role.
+Before using the panel, run `npm run db:migrate` with `SAAS_MIGRATIONS_DATABASE_URL` set to the schema-owner PostgreSQL URL. Migration `0002_platform_admin_rls.sql` adds the audited platform-admin table and explicit RLS checks for cross-tenant operations. In production, bootstrap the first verified administrator by inserting their `users.id` into `platform_admins` using a controlled database-owner operation. Once signed in, administrators can grant or revoke Super Admin access for verified accounts from Platform Admin → Users; changes are audited, self-revocation and removal of the last database administrator are blocked. Never grant access based on a request parameter or tenant role.
 
 The panel provides tenant and subscription-record management, plan entitlements and Stripe price-ID mappings, tenant usage, and an admin audit log. Subscription edits are administrative database changes only; Stripe checkout, invoicing, refunds, and webhook synchronization are not implemented yet. Plans can independently include barcode scanning and public-store configuration.
 

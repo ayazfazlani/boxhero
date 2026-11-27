@@ -44,6 +44,21 @@ type Role = { id: string | number; name: string; description: string | null; per
 type MemberStore = { storeId: string | number; storeName: string; roleId: string | number | null; roleName: string | null };
 type Member = { id: string | number; name: string; email: string; status: string; stores: MemberStore[] };
 type Permission = { key: string; description: string };
+type StoreProductItem = {
+  product_id: string;
+  name: string;
+  brand: string | null;
+  category_name: string | null;
+  status: string;
+  public_published: boolean;
+  public_slug: string | null;
+  public_description: string | null;
+  seo_title: string | null;
+  seo_description: string | null;
+  featured_image_url: string | null;
+  variants_count: number;
+  total_stock: number;
+};
 type ManagementData = {
   organization: { name: string; business_category: string; default_currency: string; timezone: string };
   stores: Store[];
@@ -100,6 +115,18 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
     slug: "", published: false, locationIds: [] as string[],
     name: "", description: "", seoTitle: "", seoDescription: "", logoUrl: "", bannerUrl: "",
   });
+  const [storeProducts, setStoreProducts] = useState<StoreProductItem[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [productSearch, setProductSearch] = useState("");
+  const [productFilter, setProductFilter] = useState<"all" | "public" | "private">("all");
+  const [editingProductSeoId, setEditingProductSeoId] = useState<string | null>(null);
+  const [productSeoForm, setProductSeoForm] = useState({
+    publicSlug: "",
+    seoTitle: "",
+    seoDescription: "",
+    featuredImageUrl: "",
+    publicDescription: "",
+  });
 
   const selectedStore = data?.stores.find((store) => String(store.id) === selectedStoreId) ?? null;
   const canManageTeam = user.organizationPermissions.includes("team.manage");
@@ -117,6 +144,162 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
   const memberLimitReached = memberLimit !== null &&
     (memberLimit === undefined || activeMemberCount >= memberLimit);
   const categoryLabel = (category: string) => categories.find(([key]) => key === category)?.[1] ?? category;
+
+  const loadStoreProducts = useCallback(async (storeId: string) => {
+    if (!storeId) return;
+    setLoadingProducts(true);
+    try {
+      const response = await fetch(`/api/saas/catalog?storeId=${storeId}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load products.");
+      const list: StoreProductItem[] = [];
+      const seen = new Set<string>();
+      for (const row of result.products ?? []) {
+        const id = String(row.product_id);
+        if (!seen.has(id)) {
+          seen.add(id);
+          const variants = (result.products ?? []).filter((p: { product_id: string | number }) => String(p.product_id) === id);
+          const totalStock = variants.reduce((sum: number, v: { stock_quantity: string | number }) => sum + (Number(v.stock_quantity) || 0), 0);
+          list.push({
+            product_id: id,
+            name: String(row.name),
+            brand: typeof row.brand === "string" ? row.brand : null,
+            category_name: typeof row.category_name === "string" ? row.category_name : null,
+            status: String(row.status),
+            public_published: row.public_published === true,
+            public_slug: typeof row.public_slug === "string" ? row.public_slug : null,
+            public_description: typeof row.public_description === "string" ? row.public_description : null,
+            seo_title: typeof row.seo_title === "string" ? row.seo_title : null,
+            seo_description: typeof row.seo_description === "string" ? row.seo_description : null,
+            featured_image_url: typeof row.featured_image_url === "string" ? row.featured_image_url : null,
+            variants_count: variants.length,
+            total_stock: totalStock,
+          });
+        }
+      }
+      setStoreProducts(list);
+    } catch {
+      setStoreProducts([]);
+    } finally {
+      setLoadingProducts(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedStoreId && mode === "stores") {
+      void loadStoreProducts(selectedStoreId);
+    }
+  }, [selectedStoreId, mode, loadStoreProducts]);
+
+  async function toggleProductVisibility(product: StoreProductItem) {
+    if (!selectedStore) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const newStatus = !product.public_published;
+    try {
+      const response = await fetch("/api/saas/catalog", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "product.public.update",
+          storeId: Number(selectedStore.id),
+          productId: Number(product.product_id),
+          publicPublished: newStatus,
+          publicSlug: product.public_slug || "",
+          seoTitle: product.seo_title || "",
+          seoDescription: product.seo_description || "",
+          featuredImageUrl: product.featured_image_url || "",
+          publicDescription: product.public_description || "",
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update product visibility.");
+      setNotice(`"${product.name}" is now ${newStatus ? "Public (Live on storefront)" : "Private (Hidden)"}.`);
+      setStoreProducts((prev) =>
+        prev.map((item) =>
+          item.product_id === product.product_id
+            ? { ...item, public_published: newStatus, public_slug: result.publicSlug || item.public_slug }
+            : item
+        )
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update product visibility.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function batchToggleVisibility(makePublic: boolean) {
+    if (!selectedStore) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/saas/catalog", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "product.public.batch",
+          storeId: Number(selectedStore.id),
+          publicPublished: makePublic,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update products.");
+      setNotice(result.message || (makePublic ? "All products are now public." : "All products are now private."));
+      await loadStoreProducts(String(selectedStore.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update products.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveProductSeo(productId: string) {
+    if (!selectedStore) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const product = storeProducts.find((p) => p.product_id === productId);
+      const response = await fetch("/api/saas/catalog", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "product.public.update",
+          storeId: Number(selectedStore.id),
+          productId: Number(productId),
+          publicPublished: product?.public_published ?? true,
+          ...productSeoForm,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save product SEO settings.");
+      setNotice("Product storefront & SEO settings saved.");
+      setEditingProductSeoId(null);
+      await loadStoreProducts(String(selectedStore.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save product SEO settings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const filteredProducts = useMemo(() => {
+    return storeProducts.filter((product) => {
+      if (productFilter === "public" && !product.public_published) return false;
+      if (productFilter === "private" && product.public_published) return false;
+      if (productSearch.trim()) {
+        const query = productSearch.toLowerCase();
+        const matchesName = product.name.toLowerCase().includes(query);
+        const matchesBrand = Boolean(product.brand?.toLowerCase().includes(query));
+        const matchesCategory = Boolean(product.category_name?.toLowerCase().includes(query));
+        if (!matchesName && !matchesBrand && !matchesCategory) return false;
+      }
+      return true;
+    });
+  }, [storeProducts, productFilter, productSearch]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -371,6 +554,204 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                             </p>
                           )}
                         </>
+                      )}
+                    </section>
+                    <section className="saas-store-products-manager">
+                      <div className="saas-panel-heading">
+                        <strong>Store products & online visibility</strong>
+                        <span>{storeProducts.length} items ({storeProducts.filter((p) => p.public_published).length} public)</span>
+                      </div>
+                      <div className="saas-store-products-toolbar">
+                        <div className="saas-store-products-search">
+                          <input
+                            type="search"
+                            placeholder="Search products by name or brand..."
+                            value={productSearch}
+                            onChange={(e) => setProductSearch(e.target.value)}
+                          />
+                        </div>
+                        <div className="saas-store-products-filters">
+                          <button
+                            type="button"
+                            className={productFilter === "all" ? "active" : ""}
+                            onClick={() => setProductFilter("all")}
+                          >
+                            All ({storeProducts.length})
+                          </button>
+                          <button
+                            type="button"
+                            className={productFilter === "public" ? "active" : ""}
+                            onClick={() => setProductFilter("public")}
+                          >
+                            Public ({storeProducts.filter((p) => p.public_published).length})
+                          </button>
+                          <button
+                            type="button"
+                            className={productFilter === "private" ? "active" : ""}
+                            onClick={() => setProductFilter("private")}
+                          >
+                            Private ({storeProducts.filter((p) => !p.public_published).length})
+                          </button>
+                        </div>
+                      </div>
+                      {storeProducts.length > 0 && (
+                        <div className="saas-store-products-batch">
+                          <span>Bulk visibility toggle:</span>
+                          <div style={{ display: "flex", gap: "8px" }}>
+                            <button
+                              type="button"
+                              className="button small"
+                              disabled={busy}
+                              onClick={() => void batchToggleVisibility(true)}
+                            >
+                              Make all public
+                            </button>
+                            <button
+                              type="button"
+                              className="button small"
+                              disabled={busy}
+                              onClick={() => void batchToggleVisibility(false)}
+                            >
+                              Make all private
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {loadingProducts ? (
+                        <p style={{ padding: "16px", color: "#78857d" }}>Loading store products…</p>
+                      ) : filteredProducts.length === 0 ? (
+                        <div className="saas-empty-state" style={{ padding: "20px" }}>
+                          <strong>{storeProducts.length === 0 ? "No products in this store" : "No matching products found"}</strong>
+                          <span>{storeProducts.length === 0 ? "Add products in the Catalog section to see them here." : "Try adjusting your search or filter."}</span>
+                        </div>
+                      ) : (
+                        <div className="saas-store-products-list">
+                          {filteredProducts.map((product) => (
+                            <div className="saas-store-product-row" key={product.product_id}>
+                              <div className="saas-store-product-header">
+                                <div className="saas-store-product-info">
+                                  <strong>{product.name}</strong>
+                                  <small>
+                                    {product.brand ? `${product.brand} · ` : ""}{product.category_name || "Uncategorized"} · {product.variants_count} {product.variants_count === 1 ? "variant" : "variants"} · Stock: {product.total_stock}
+                                  </small>
+                                  {product.public_published && (
+                                    <small style={{ color: "#1e7e34" }}>
+                                      Slug: {product.public_slug || "auto-generated"}
+                                      {selectedStore.storefront?.published && (
+                                        <> · <a href={`/store/${selectedStore.storefront.slug}/product/${product.public_slug || product.product_id}`} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>View live</a></>
+                                      )}
+                                    </small>
+                                  )}
+                                </div>
+                                <div className="saas-store-product-actions">
+                                  <span className={product.public_published ? "saas-badge-public" : "saas-badge-private"}>
+                                    {product.public_published ? "Public" : "Private"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className={`button small ${product.public_published ? "" : "primary"}`}
+                                    disabled={busy}
+                                    onClick={() => void toggleProductVisibility(product)}
+                                  >
+                                    {product.public_published ? "Make Private" : "Make Public"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button small"
+                                    onClick={() => {
+                                      if (editingProductSeoId === product.product_id) {
+                                        setEditingProductSeoId(null);
+                                      } else {
+                                        setEditingProductSeoId(product.product_id);
+                                        setProductSeoForm({
+                                          publicSlug: product.public_slug || "",
+                                          seoTitle: product.seo_title || "",
+                                          seoDescription: product.seo_description || "",
+                                          featuredImageUrl: product.featured_image_url || "",
+                                          publicDescription: product.public_description || "",
+                                        });
+                                      }
+                                    }}
+                                  >
+                                    {editingProductSeoId === product.product_id ? "Hide SEO" : "SEO & Details"}
+                                  </button>
+                                </div>
+                              </div>
+                              {editingProductSeoId === product.product_id && (
+                                <div className="saas-store-product-seo-panel">
+                                  <div className="form-grid">
+                                    <label>
+                                      Public product URL
+                                      <input
+                                        maxLength={120}
+                                        value={productSeoForm.publicSlug}
+                                        onChange={(e) => setProductSeoForm({
+                                          ...productSeoForm,
+                                          publicSlug: e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+                                        })}
+                                        placeholder="product-name"
+                                      />
+                                    </label>
+                                    <label>
+                                      Featured image URL
+                                      <input
+                                        type="url"
+                                        maxLength={1000}
+                                        value={productSeoForm.featuredImageUrl}
+                                        onChange={(e) => setProductSeoForm({ ...productSeoForm, featuredImageUrl: e.target.value })}
+                                        placeholder="https://..."
+                                      />
+                                    </label>
+                                    <label>
+                                      SEO title
+                                      <input
+                                        maxLength={70}
+                                        value={productSeoForm.seoTitle}
+                                        onChange={(e) => setProductSeoForm({ ...productSeoForm, seoTitle: e.target.value })}
+                                      />
+                                    </label>
+                                  </div>
+                                  <label>
+                                    SEO description
+                                    <textarea
+                                      rows={2}
+                                      maxLength={160}
+                                      value={productSeoForm.seoDescription}
+                                      onChange={(e) => setProductSeoForm({ ...productSeoForm, seoDescription: e.target.value })}
+                                    />
+                                  </label>
+                                  <label>
+                                    Storefront description
+                                    <textarea
+                                      rows={3}
+                                      maxLength={10000}
+                                      value={productSeoForm.publicDescription}
+                                      onChange={(e) => setProductSeoForm({ ...productSeoForm, publicDescription: e.target.value })}
+                                      placeholder="Customer-friendly product description..."
+                                    />
+                                  </label>
+                                  <div style={{ display: "flex", gap: "8px" }}>
+                                    <button
+                                      type="button"
+                                      className="button primary small"
+                                      disabled={busy}
+                                      onClick={() => void saveProductSeo(product.product_id)}
+                                    >
+                                      {busy ? "Saving…" : "Save SEO & details"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="button small"
+                                      onClick={() => setEditingProductSeoId(null)}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </section>
                   </>

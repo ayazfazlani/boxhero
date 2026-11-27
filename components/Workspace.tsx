@@ -86,7 +86,7 @@ export function Workspace({ user, children }: { user: AppUser; children: ReactNo
             alt="Jami Trading Logo"
             width={38}
             height={38}
-            style={{ borderRadius: 10, objectFit: "contain" }}
+            style={{ borderRadius: 4, objectFit: "contain" }}
           />
           <span><strong>JAMI</strong><small>TRADING</small></span>
         </Link>

@@ -51,7 +51,7 @@ export function AuthForm({ mode, token = "", initialEmail = "" }: { mode: Mode; 
             alt="Jami Trading Logo"
             width={44}
             height={44}
-            style={{ borderRadius: 10, boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)", objectFit: "contain" }}
+            style={{ borderRadius: 4, boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)", objectFit: "contain" }}
           />
           <div style={{ textAlign: "center" }}>
             <span style={{ display: "block", fontSize: 13, fontWeight: 800, letterSpacing: "1.4px", color: "var(--ink)" }}>JAMI TRADING</span>
@@ -75,8 +75,9 @@ export function AuthForm({ mode, token = "", initialEmail = "" }: { mode: Mode; 
           )}
           <button className="button primary full" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Login" : mode === "register" ? "Create account" : mode === "forgot" ? "Send reset link" : "Save password"}</button>
         </form>
-        <div className="auth-links">
+        <div className="auth-links" suppressHydrationWarning>
           {mode === "login" && <Link href="/forgot-password">Forgot your password?</Link>}
+          {mode === "login" && <Link href="/saas/login">Sign in to business account (SaaS)</Link>}
           {mode === "login" && <Link href="/saas/register">Create a business account</Link>}
           {(mode === "forgot" || mode === "reset") && <Link href="/login">Back to sign in</Link>}
           {mode === "register" && <Link href="/login">Already have an account? Sign in</Link>}

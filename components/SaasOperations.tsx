@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
+import { POSReceipt, type POSReceiptData } from "@/components/POSReceipt";
 
 type Section = "stock-in" | "stock-out" | "adjust" | "transactions" | "analytics" | "summary";
 type Location = { id: string | number; name: string; city: string | null };
@@ -130,7 +131,8 @@ export function SaasOperations({
   user: SaasUser;
   section: Section;
 }) {
-  const [storeId, setStoreId] = useState(user.stores[0]?.id.toString() ?? "");
+  const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const [storeId, setStoreId] = useState(String(selectedStoreId || user.stores[0]?.id || ""));
   const [data, setData] = useState<InventoryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -157,13 +159,44 @@ export function SaasOperations({
   const [cameraError, setCameraError] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const [selectedMovementId, setSelectedMovementId] = useState("");
-  const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const [receipt, setReceipt] = useState<POSReceiptData | null>(null);
+
+  // Checkout modal state
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [coCustomerName, setCoCustomerName] = useState("");
+  const [coCustomerPhone, setCoCustomerPhone] = useState("");
+  const [coDiscountType, setCoDiscountType] = useState<"percent" | "fixed">("percent");
+  const [coDiscountValue, setCoDiscountValue] = useState("");
+  const [coTaxRate, setCoTaxRate] = useState("0");
+  const [coPaymentMethod, setCoPaymentMethod] = useState<"cash" | "card" | "bank_transfer" | "mobile_wallet">("cash");
+  const [coPaidAmount, setCoPaidAmount] = useState("");
+  const [coNotes, setCoNotes] = useState("");
+
+  // Invoices (orders) for stock-out history panel
+  type InvoiceRow = {
+    id: number;
+    orderNumber: string;
+    createdAt: string;
+    locationName: string;
+    currency: string;
+    total: number;
+    itemCount: number;
+    paymentMethod: string;
+    status: string;
+    receiptData?: POSReceiptData;
+  };
+  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [invoicesLoading, setInvoicesLoading] = useState(false);
+
+  const activeRequestRef = useRef(0);
   const content = sectionContent[section];
 
   useEffect(() => {
     if (selectedStoreId && String(selectedStoreId) !== storeId &&
         user.stores.some((store) => store.id === selectedStoreId)) {
       setStoreId(String(selectedStoreId));
+      setData(null);
+      setLoading(true);
       setLocationId("");
       setVariantId("");
       setSelectedForReceive({});
@@ -179,6 +212,7 @@ export function SaasOperations({
       setError("Your account does not have an active store yet.");
       return;
     }
+    const requestId = ++activeRequestRef.current;
     setLoading(true);
     setError("");
     try {
@@ -192,19 +226,28 @@ export function SaasOperations({
         cache: "no-store",
       });
       const result = await response.json();
+      if (requestId !== activeRequestRef.current) return;
       if (!response.ok) throw new Error(result.error || "Could not load inventory.");
       setData(result as InventoryData);
     } catch (requestError) {
+      if (requestId !== activeRequestRef.current) return;
       setError(requestError instanceof Error ? requestError.message : "Could not load inventory.");
       setData(null);
     } finally {
-      setLoading(false);
+      if (requestId === activeRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [storeId, section, analyticsSearch, analyticsStart, analyticsEnd]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (section === "stock-out" && storeId) void loadInvoices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section, storeId]);
 
   useEffect(() => {
     if (data?.locations.length && !locationId) {
@@ -258,6 +301,36 @@ export function SaasOperations({
     : adjustmentCurrentBalance;
   const totalReceiveUnits = selectedReceiveItems.reduce((sum, item) => sum + item.quantity, 0);
   const totalIssueUnits = selectedIssueItems.reduce((sum, item) => sum + item.quantity, 0);
+
+  // Live checkout totals
+  const checkoutSubtotal = useMemo(
+    () => selectedIssueItems.reduce((sum, { variant, quantity: qty }) => sum + Number(variant.price) * qty, 0),
+    [selectedIssueItems]
+  );
+  const checkoutDiscountAmt = useMemo(() => {
+    const dv = Number(coDiscountValue) || 0;
+    if (coDiscountType === "percent") return Math.min(checkoutSubtotal, (checkoutSubtotal * dv) / 100);
+    return Math.min(checkoutSubtotal, dv);
+  }, [checkoutSubtotal, coDiscountType, coDiscountValue]);
+  const checkoutTaxAmt = useMemo(() => {
+    const taxable = Math.max(0, checkoutSubtotal - checkoutDiscountAmt);
+    return (taxable * (Number(coTaxRate) || 0)) / 100;
+  }, [checkoutSubtotal, checkoutDiscountAmt, coTaxRate]);
+  const checkoutTotal = useMemo(
+    () => Number((Math.max(0, checkoutSubtotal - checkoutDiscountAmt) + checkoutTaxAmt).toFixed(2)),
+    [checkoutSubtotal, checkoutDiscountAmt, checkoutTaxAmt]
+  );
+  const checkoutPaid = useMemo(() => {
+    if (coPaymentMethod === "credit") return 0;
+    if (coPaidAmount === "") return checkoutTotal;
+    return Math.max(0, Number(coPaidAmount) || 0);
+  }, [coPaymentMethod, coPaidAmount, checkoutTotal]);
+  const checkoutChange = useMemo(
+    () => Math.max(0, Number((checkoutPaid - checkoutTotal).toFixed(2))),
+    [checkoutPaid, checkoutTotal]
+  );
+
+  const currency = data?.store.default_currency ?? "PKR";
   const stockInMovements = useMemo(() => {
     const receipts = (data?.movements ?? []).filter((movement) => movement.movement_type === "receipt");
     if (historyFilter === "all") return receipts;
@@ -416,6 +489,42 @@ export function SaasOperations({
     };
   }, [data?.barcodeScanningEnabled, handleBarcodeScan, scannerOpen]);
 
+  // Global physical USB / Bluetooth barcode scanner listener
+  useEffect(() => {
+    let buffer = "";
+    let lastKeyTime = Date.now();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
+      const isBarcodeInput = target && (target as HTMLInputElement).placeholder?.toLowerCase().includes("barcode");
+
+      if (isInput && !isBarcodeInput) {
+        return;
+      }
+
+      const currentTime = Date.now();
+      // Scanners send keys in rapid succession (< 60ms between characters)
+      if (currentTime - lastKeyTime > 80) {
+        buffer = "";
+      }
+      lastKeyTime = currentTime;
+
+      if (e.key === "Enter") {
+        if (buffer.length >= 3) {
+          e.preventDefault();
+          handleBarcodeScan(buffer);
+          buffer = "";
+        }
+      } else if (e.key.length === 1) {
+        buffer += e.key;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleBarcodeScan]);
+
   function setIssueQuantity(variantId: string, value: string) {
     setSelectedForIssue((current) => {
       if (!value.trim()) return { ...current, [variantId]: 0 };
@@ -491,17 +600,80 @@ export function SaasOperations({
           storeId: Number(storeId),
           locationId: Number(locationId),
           items,
+          billing: {
+            discountType: coDiscountType,
+            discountValue: coDiscountValue === "" ? 0 : Number(coDiscountValue),
+            taxRate: coTaxRate === "" ? 0 : Number(coTaxRate),
+            paymentMethod: coPaymentMethod,
+            paidAmount: coPaymentMethod === "credit" ? 0 : (coPaidAmount === "" ? checkoutTotal : Number(coPaidAmount)),
+            customerName: coCustomerName.trim() || "",
+            customerPhone: coCustomerPhone.trim() || "",
+            notes: coNotes.trim() || "",
+          },
         }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not issue selected stock.");
       setSelectedForIssue({});
-      setNotice(result.message || "Stock issued successfully.");
+      setCheckoutOpen(false);
+      setCoCustomerName(""); setCoCustomerPhone(""); setCoDiscountValue("");
+      setCoTaxRate("0"); setCoPaymentMethod("cash"); setCoPaidAmount(""); setCoNotes("");
+      setNotice(result.message || "Sale completed.");
+      if (result.receipt) {
+        setReceipt(result.receipt as POSReceiptData);
+      }
+      void loadInvoices();
       await loadData();
     } catch (requestError) {
       setFormError(requestError instanceof Error ? requestError.message : "Could not issue selected stock.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function loadInvoices() {
+    if (!storeId) return;
+    setInvoicesLoading(true);
+    try {
+      const params = new URLSearchParams({ storeId, period: "all" });
+      const response = await fetch(`/api/saas/reports?${params.toString()}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) return;
+      const storeName = result.store?.name ?? "";
+      const rows: InvoiceRow[] = (result.orders ?? []).slice(0, 50).map((o: {
+        id: number; orderNumber: string; createdAt: string; locationName: string;
+        currency: string; total: number; taxTotal: number; subtotal: number;
+        discountTotal?: number; taxRate?: number; paymentMethod: string; status: string;
+        locationCity?: string | null; cashierName?: string | null;
+        customerName?: string | null; customerPhone?: string | null;
+        paidAmount?: number; changeAmount?: number; balanceDue?: number; notes?: string | null;
+        items: POSReceiptData["items"];
+      }) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        createdAt: o.createdAt,
+        locationName: o.locationName,
+        currency: o.currency,
+        total: o.total,
+        itemCount: o.items.reduce((s: number, it) => s + it.quantity, 0),
+        paymentMethod: o.paymentMethod ?? "cash",
+        status: o.status,
+        receiptData: {
+          orderId: o.id, orderNumber: o.orderNumber, createdAt: o.createdAt,
+          storeName, locationName: o.locationName, locationCity: o.locationCity ?? null,
+          cashierName: o.cashierName ?? null,
+          customerName: o.customerName ?? null, customerPhone: o.customerPhone ?? null,
+          currency: o.currency, subtotal: o.subtotal,
+          discountTotal: o.discountTotal ?? 0, taxRate: o.taxRate ?? 0,
+          taxTotal: o.taxTotal, total: o.total,
+          paymentMethod: o.paymentMethod ?? "cash",
+          paidAmount: o.paidAmount, changeAmount: o.changeAmount,
+          balanceDue: o.balanceDue, notes: o.notes ?? null, items: o.items,
+        },
+      }));
+      setInvoices(rows);
+    } finally {
+      setInvoicesLoading(false);
     }
   }
 
@@ -614,6 +786,8 @@ export function SaasOperations({
               <select value={storeId} onChange={(event) => {
                 setStoreId(event.target.value);
                 setSelectedStoreId(Number(event.target.value));
+                setData(null);
+                setLoading(true);
                 setLocationId("");
                 setVariantId("");
                 setSelectedForReceive({});
@@ -1536,6 +1710,11 @@ export function SaasOperations({
           )}
         </>
       )}
+      <POSReceipt
+        receipt={receipt}
+        autoPrintAllowed={Boolean(data?.barcodeScanningEnabled)}
+        onClose={() => setReceipt(null)}
+      />
     </div>
   );
 }

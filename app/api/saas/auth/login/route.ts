@@ -5,6 +5,7 @@ import {
   createSaasSession,
   loginRateLimitHash,
 } from "@/lib/saas-auth";
+import { isSaasPlatformAdmin } from "@/lib/saas-platform-admin";
 import { saasQuery, withSaasUser } from "@/lib/saas-db";
 
 export const runtime = "nodejs";
@@ -57,8 +58,11 @@ export async function POST(request: Request) {
       id: string;
       password: string;
       email_verified_at: Date | null;
+      is_platform_admin: boolean;
     }>(
-      "SELECT id, password, email_verified_at FROM users WHERE lower(email) = $1",
+      `SELECT id, password, email_verified_at,
+              EXISTS (SELECT 1 FROM platform_admins WHERE user_id = users.id) AS is_platform_admin
+       FROM users WHERE lower(email) = $1`,
       [email]
     );
     const user = result.rows[0];
@@ -111,7 +115,14 @@ export async function POST(request: Request) {
     ]);
     await createSaasSession(Number(user.id), Number(organization.id));
     return NextResponse.json(
-      { message: "Signed in." },
+      {
+        message: "Signed in.",
+        isPlatformAdmin: isSaasPlatformAdmin(
+          email,
+          Boolean(user.email_verified_at),
+          user.is_platform_admin
+        ),
+      },
       { headers: { "cache-control": "no-store" } }
     );
   } catch (error) {

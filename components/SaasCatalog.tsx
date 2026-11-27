@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 
@@ -118,7 +118,8 @@ function parseOptions(value: string): Record<string, string> {
 }
 
 export function SaasCatalog({ user }: { user: SaasUser }) {
-  const [storeId, setStoreId] = useState(user.stores[0]?.id.toString() ?? "");
+  const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const [storeId, setStoreId] = useState(String(selectedStoreId || user.stores[0]?.id || ""));
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -130,12 +131,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
   const [brand, setBrand] = useState("");
   const [productCategory, setProductCategory] = useState("");
   const [showBarcode, setShowBarcode] = useState(false);
-  const [publicPublished, setPublicPublished] = useState(false);
-  const [publicDescription, setPublicDescription] = useState("");
-  const [publicSlug, setPublicSlug] = useState("");
-  const [seoTitle, setSeoTitle] = useState("");
-  const [seoDescription, setSeoDescription] = useState("");
-  const [featuredImageUrl, setFeaturedImageUrl] = useState("");
   const [variants, setVariants] = useState<VariantForm[]>([freshVariant()]);
   const [categoryData, setCategoryData] = useState<Record<string, string | boolean>>({
     prescriptionRequired: false,
@@ -146,12 +141,14 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
   const [receiveError, setReceiveError] = useState("");
   const [receiveBusy, setReceiveBusy] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
-  const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const activeCatalogRequestRef = useRef(0);
 
   useEffect(() => {
     if (selectedStoreId && String(selectedStoreId) !== storeId &&
         user.stores.some((store) => store.id === selectedStoreId)) {
       setStoreId(String(selectedStoreId));
+      setCatalog(null);
+      setLoading(true);
       setSelectedProductId("");
       setReceiving(null);
       setCategoryData({ prescriptionRequired: false });
@@ -173,6 +170,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       setLoadError("Your account does not have an active store yet.");
       return;
     }
+    const requestId = ++activeCatalogRequestRef.current;
     setLoading(true);
     setLoadError("");
     try {
@@ -180,13 +178,17 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
         cache: "no-store",
       });
       const result = await response.json();
+      if (requestId !== activeCatalogRequestRef.current) return;
       if (!response.ok) throw new Error(result.error || "Could not load products.");
       setCatalog(result as CatalogResponse);
     } catch (error) {
+      if (requestId !== activeCatalogRequestRef.current) return;
       setLoadError(error instanceof Error ? error.message : "Could not load products.");
       setCatalog(null);
     } finally {
-      setLoading(false);
+      if (requestId === activeCatalogRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [storeId]);
 
@@ -241,16 +243,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
   const selectedProduct =
     products.find((product) => product.product_id === selectedProductId) ?? products[0] ?? null;
 
-  useEffect(() => {
-    if (!selectedProduct) return;
-    setPublicPublished(selectedProduct.public_published);
-    setPublicDescription(selectedProduct.public_description ?? "");
-    setPublicSlug(selectedProduct.public_slug ?? "");
-    setSeoTitle(selectedProduct.seo_title ?? "");
-    setSeoDescription(selectedProduct.seo_description ?? "");
-    setFeaturedImageUrl(selectedProduct.featured_image_url ?? "");
-  }, [selectedProduct?.product_id]);
-
   function updateVariant(index: number, key: keyof VariantForm, value: string) {
     setVariants((current) => current.map((variant, variantIndex) =>
       variantIndex === index ? { ...variant, [key]: value } : variant
@@ -284,12 +276,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
           name,
           brand,
           categoryName: productCategory.trim(),
-          publicPublished,
-          publicDescription,
-          publicSlug,
-          seoTitle,
-          seoDescription,
-          featuredImageUrl,
           variants: payloadVariants,
           categoryData,
         }),
@@ -301,12 +287,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       setBrand("");
       setProductCategory("");
       setShowBarcode(false);
-      setPublicPublished(false);
-      setPublicDescription("");
-      setPublicSlug("");
-      setSeoTitle("");
-      setSeoDescription("");
-      setFeaturedImageUrl("");
       setVariants([freshVariant(catalog?.locations[0]?.id.toString() ?? "")]);
       setCategoryData({ prescriptionRequired: false });
       setFormOpen(false);
@@ -314,39 +294,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       await loadCatalog();
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Could not save product.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function savePublicProduct() {
-    if (!selectedProduct) return;
-    setBusy(true);
-    setFormError("");
-    setNotice("");
-    try {
-      const response = await fetch("/api/saas/catalog", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          action: "product.public.update",
-          storeId: Number(storeId),
-          productId: Number(selectedProduct.product_id),
-          publicPublished,
-          publicDescription,
-          publicSlug,
-          seoTitle,
-          seoDescription,
-          featuredImageUrl,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not save public product settings.");
-      setNotice("Public product settings saved.");
-      await loadCatalog();
-    } catch (error) {
-      setNotice("");
-      setFormError(error instanceof Error ? error.message : "Could not save public product settings.");
     } finally {
       setBusy(false);
     }
@@ -401,6 +348,8 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
               <select value={storeId} onChange={(event) => {
                 setStoreId(event.target.value);
                 setSelectedStoreId(Number(event.target.value));
+                setCatalog(null);
+                setLoading(true);
                 setSelectedProductId("");
                 setReceiving(null);
               }}>
@@ -505,20 +454,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                       </div>
                       <span className="saas-product-count">{selectedProduct.variants.length} {selectedProduct.variants.length === 1 ? "variant" : "variants"}</span>
                     </header>
-                    <section className="saas-public-product-settings">
-                      <div className="saas-panel-heading"><strong>Public store</strong><span>{publicPublished ? "Published" : "Hidden"}</span></div>
-                      <label className="saas-checkbox"><input type="checkbox" checked={publicPublished} onChange={(event) => setPublicPublished(event.target.checked)} />Publish this item on the public store</label>
-                      {publicPublished && (
-                        <div className="form-grid">
-                          <label>Product URL<input maxLength={120} value={publicSlug} onChange={(event) => setPublicSlug(event.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""))} placeholder="product-name" /></label>
-                          <label>Featured image URL<input type="url" maxLength={1000} value={featuredImageUrl} onChange={(event) => setFeaturedImageUrl(event.target.value)} placeholder="https://..." /></label>
-                          <label>SEO title<input maxLength={70} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} /></label>
-                          <label>SEO description<textarea maxLength={160} value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} /></label>
-                          <label>Store description<textarea className="saas-rich-description" rows={5} maxLength={10000} value={publicDescription} onChange={(event) => setPublicDescription(event.target.value)} placeholder="Write a customer-friendly HTML description..." /></label>
-                        </div>
-                      )}
-                      <button type="button" className="button" disabled={busy} onClick={() => void savePublicProduct()}>{busy ? "Saving…" : "Save public item"}</button>
-                    </section>
                     <div className="saas-product-detail-meta">
                       <span>Status <strong>{selectedProduct.status}</strong></span>
                       <span>Total stock <strong>{selectedProduct.variants.reduce((total, variant) => total + Number(variant.stock_quantity), 0)}</strong></span>
@@ -587,19 +522,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                 <datalist id="product-category-choices">{catalog.productCategories.map((choice) => <option key={choice} value={choice} />)}</datalist>
                 <label>Brand<input maxLength={160} value={brand} onChange={(event) => setBrand(event.target.value)} /></label>
               </div>
-              <details className="saas-public-product-settings">
-                <summary>Public store settings</summary>
-                <label className="saas-checkbox"><input type="checkbox" checked={publicPublished} onChange={(event) => setPublicPublished(event.target.checked)} />Publish this item</label>
-                {publicPublished && (
-                  <div className="form-grid">
-                    <label>Product URL<input maxLength={120} value={publicSlug} onChange={(event) => setPublicSlug(event.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""))} placeholder="product-name" /></label>
-                    <label>Featured image URL<input type="url" maxLength={1000} value={featuredImageUrl} onChange={(event) => setFeaturedImageUrl(event.target.value)} placeholder="https://..." /></label>
-                    <label>SEO title<input maxLength={70} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} /></label>
-                    <label>SEO description<textarea maxLength={160} rows={3} value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} /></label>
-                    <label>Store description<textarea className="saas-rich-description" rows={5} maxLength={10000} value={publicDescription} onChange={(event) => setPublicDescription(event.target.value)} placeholder="Customer-friendly description. HTML is allowed." /></label>
-                  </div>
-                )}
-              </details>
               <div className="saas-section-heading">
                 <div><strong>Variants</strong><small>Add only if this item has options such as size or color.</small></div>
                 <button className="button" type="button" disabled={variants.length >= 100} onClick={() => setVariants((current) => [...current, freshVariant(catalog.locations[0]?.id.toString() ?? "")])}>Add variant</button>

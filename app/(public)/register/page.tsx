@@ -1,6 +1,5 @@
-import { AuthForm } from "@/components/AuthForm";
+import { redirect } from "next/navigation";
 
-export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
-  const { token = "" } = await searchParams;
-  return <AuthForm mode="register" token={token} />;
+export default function RegisterPage() {
+  redirect("/saas/register");
 }

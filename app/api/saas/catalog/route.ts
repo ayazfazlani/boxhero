@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     ) {
       return fail(403, "Choose one of your active stores.");
     }
-    if (!hasSaasPermission(user, "catalog.read", storeId!)) {
+    if (!hasSaasPermission(user, "catalog.read", storeId!) && !hasSaasPermission(user, "stores.manage", storeId!)) {
       return fail(403, "You do not have permission to view this store’s catalog.");
     }
 
@@ -233,8 +233,34 @@ export async function POST(request: Request) {
     if (!Number.isSafeInteger(storeId) || !user.stores.some((store) => store.id === storeId)) {
       return fail(403, "Choose one of your active stores.");
     }
-    if (!hasSaasPermission(user, "catalog.manage", storeId!)) {
+    if (!hasSaasPermission(user, "catalog.manage", storeId!) && !hasSaasPermission(user, "stores.manage", storeId!)) {
       return fail(403, "You do not have permission to manage products in this store.");
+    }
+    if (value.action === "product.public.batch") {
+      const publicPublished = value.publicPublished === true;
+      return await withSaasTenant(user.organization.id, user.id, async () => {
+        if (publicPublished) {
+          await saasQuery(
+            `UPDATE products
+             SET public_published = true,
+                 public_slug = COALESCE(NULLIF(public_slug, ''), LOWER(REGEXP_REPLACE(name, '[^a-zA-Z0-9]+', '-', 'g')) || '-' || id),
+                 updated_at = now()
+             WHERE organization_id = $1 AND store_id = $2`,
+            [user.organization.id, storeId]
+          );
+        } else {
+          await saasQuery(
+            `UPDATE products
+             SET public_published = false, updated_at = now()
+             WHERE organization_id = $1 AND store_id = $2`,
+            [user.organization.id, storeId]
+          );
+        }
+        return NextResponse.json(
+          { message: publicPublished ? "All products are now public." : "All products are now private." },
+          { headers: { "cache-control": "no-store" } }
+        );
+      });
     }
     if (value.action === "product.public.update") {
       const productId = numericValue(value.productId);
@@ -244,7 +270,7 @@ export async function POST(request: Request) {
       const publicPublished = value.publicPublished === true;
       const publicDescription = typeof value.publicDescription === "string"
         ? value.publicDescription.trim().slice(0, 10000) : null;
-      const publicSlug = typeof value.publicSlug === "string"
+      let publicSlug = typeof value.publicSlug === "string"
         ? value.publicSlug.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120)
         : "";
       const seoTitle = typeof value.seoTitle === "string"
@@ -253,7 +279,14 @@ export async function POST(request: Request) {
         ? value.seoDescription.trim().slice(0, 160) : null;
       const featuredImageUrl = typeof value.featuredImageUrl === "string"
         ? value.featuredImageUrl.trim().slice(0, 1000) : null;
-      if (publicPublished && !publicSlug) return fail(400, "Enter a product URL before publishing.");
+      if (publicPublished && !publicSlug) {
+        const prod = await saasQuery<{ name: string }>(
+          `SELECT name FROM products WHERE organization_id = $1 AND store_id = $2 AND id = $3`,
+          [user.organization.id, storeId, productId]
+        );
+        const baseName = prod.rows[0]?.name || "item";
+        publicSlug = baseName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100) + "-" + productId;
+      }
       return await withSaasTenant(user.organization.id, user.id, async () => {
         const updated = await saasQuery(
           `UPDATE products
@@ -269,7 +302,7 @@ export async function POST(request: Request) {
         );
         if (!updated.rowCount) return fail(404, "Product not found.");
         return NextResponse.json(
-          { message: "Public product settings saved." },
+          { message: "Public product settings saved.", publicSlug },
           { headers: { "cache-control": "no-store" } }
         );
       });

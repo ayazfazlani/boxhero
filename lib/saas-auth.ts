@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { withSaasTenant, saasQuery } from "@/lib/saas-db";
-import { isConfiguredSaasSuperAdmin } from "@/lib/saas-platform-admin";
+import { isSaasPlatformAdmin } from "@/lib/saas-platform-admin";
 
 const cookieName = "saas_session";
 const sessionLifetimeSeconds = 60 * 60 * 12;
@@ -136,11 +136,13 @@ export async function currentSaasUser(): Promise<SaasUser | null> {
       subscription_status: string;
       trial_ends_at: Date | null;
       email_verified_at: Date | null;
+      is_platform_admin: boolean;
     }>(
       `SELECT u.id, u.name, u.email, u.email_verified_at, o.name AS organization_name,
               o.slug AS organization_slug, o.business_category,
               o.default_currency, p.key AS plan, s.status AS subscription_status,
-              s.current_period_end AS trial_ends_at
+              s.current_period_end AS trial_ends_at,
+              EXISTS (SELECT 1 FROM platform_admins WHERE user_id = u.id) AS is_platform_admin
        FROM users u
        JOIN organization_memberships om
          ON om.user_id = u.id AND om.organization_id = $2 AND om.status = 'active'
@@ -225,8 +227,11 @@ export async function currentSaasUser(): Promise<SaasUser | null> {
       id: Number(account.id),
       name: account.name,
       email: account.email,
-      isPlatformAdmin: Boolean(account.email_verified_at) &&
-        isConfiguredSaasSuperAdmin(account.email),
+      isPlatformAdmin: isSaasPlatformAdmin(
+        account.email,
+        Boolean(account.email_verified_at),
+        account.is_platform_admin
+      ),
       organization: {
         id: organizationId,
         name: account.organization_name,

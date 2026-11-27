@@ -1,0 +1,6 @@
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS discount_total NUMERIC(19, 4) NOT NULL DEFAULT 0 CHECK (discount_total >= 0),
+  ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'cash',
+  ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(19, 4) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+  ADD COLUMN IF NOT EXISTS change_amount NUMERIC(19, 4) NOT NULL DEFAULT 0 CHECK (change_amount >= 0),
+  ADD COLUMN IF NOT EXISTS notes TEXT;

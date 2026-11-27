@@ -137,7 +137,20 @@ async function login(request: NextRequest) {
   }
   // Use shared session creation
   await createSession(user.id);
-  return json({ user: await getUserById(user.id) });
+  try {
+    return json({ user: await getUserById(user.id) });
+  } catch (err: any) {
+    if (err?.code === "42P01" || err?.message?.includes("model_has_roles")) {
+      return json(
+        {
+          error:
+            "This account is in a database without legacy inventory tables. If this is a business/SaaS account, please log in at /saas/login.",
+        },
+        400
+      );
+    }
+    throw err;
+  }
 }
 
 async function createInvitation(user: NonNullable<Awaited<ReturnType<typeof currentUser>>>, request: NextRequest) {

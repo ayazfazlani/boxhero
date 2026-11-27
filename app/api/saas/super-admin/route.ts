@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { currentSaasUser } from "@/lib/saas-auth";
-import { withSaasPlatformAdmin } from "@/lib/saas-platform-admin";
+import {
+  isDevelopmentSaasSuperAdmin,
+  withSaasPlatformAdmin,
+} from "@/lib/saas-platform-admin";
 import { saasQuery, saasTransaction } from "@/lib/saas-db";
 
 export const runtime = "nodejs";
@@ -131,6 +134,7 @@ export async function GET() {
           `SELECT u.id, u.name, u.email, u.email_verified_at, u.created_at,
                   (SELECT count(*) FROM organization_memberships om
                    WHERE om.user_id = u.id AND om.status = 'active') AS active_membership_count,
+                  EXISTS (SELECT 1 FROM platform_admins pa WHERE pa.user_id = u.id) AS is_platform_admin,
                   COALESCE((
                     SELECT jsonb_agg(jsonb_build_object(
                       'organizationId', om.organization_id,
@@ -163,7 +167,10 @@ export async function GET() {
         metrics: metrics.rows[0],
         tenants: tenants.rows,
         plans: plans.rows,
-        users: users.rows,
+        users: users.rows.map((platformUser) => ({
+          ...platformUser,
+          is_environment_admin: isDevelopmentSaasSuperAdmin(String(platformUser.email)),
+        })),
         activity: activity.rows,
         webhookEvents: webhookEvents.rows,
       };
@@ -271,6 +278,67 @@ export async function POST(request: Request) {
         await writePlatformAudit(user.id, "platform.user.membership_status_changed", "organization_membership",
           `${organizationId}:${targetUserId}`, { status, targetUserId, organizationId }, organizationId);
         return { message: status === "active" ? "User membership reactivated." : "User access suspended for this tenant." };
+      }
+
+      if (value.action === "user.platform-admin.update") {
+        const targetUserId = positiveId(value.userId);
+        const makeAdmin = value.isPlatformAdmin;
+        if (!targetUserId || typeof makeAdmin !== "boolean") {
+          throw new AdminRequestError(400, "Choose an account and a valid Super Admin status.");
+        }
+        if (!makeAdmin && targetUserId === user.id) {
+          throw new AdminRequestError(409, "You cannot revoke your own Super Admin access.");
+        }
+
+        await saasQuery("SELECT pg_advisory_xact_lock($1)", [781_443_292]);
+        const target = await saasQuery<{
+          id: string;
+          email: string;
+          email_verified_at: Date | null;
+        }>(
+          "SELECT id, email, email_verified_at FROM users WHERE id = $1 FOR UPDATE",
+          [targetUserId]
+        );
+        if (!target.rowCount) throw new AdminRequestError(404, "User account not found.");
+        if (makeAdmin && !target.rows[0].email_verified_at) {
+          throw new AdminRequestError(409, "Verify this user’s email before granting Super Admin access.");
+        }
+
+        if (makeAdmin) {
+          const granted = await saasQuery(
+            "INSERT INTO platform_admins(user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+            [targetUserId]
+          );
+          if (granted.rowCount) {
+            await writePlatformAudit(user.id, "platform.admin.granted", "platform_admin",
+              String(targetUserId), { email: target.rows[0].email });
+          }
+          return {
+            message: granted.rowCount
+              ? "Super Admin access granted."
+              : "This user is already a Super Admin.",
+          };
+        }
+
+        const currentAdmins = await saasQuery<{ count: string }>(
+          "SELECT count(*) FROM platform_admins"
+        );
+        if (Number(currentAdmins.rows[0].count) <= 1) {
+          throw new AdminRequestError(409, "The last Super Admin cannot be removed.");
+        }
+        const revoked = await saasQuery(
+          "DELETE FROM platform_admins WHERE user_id = $1",
+          [targetUserId]
+        );
+        if (revoked.rowCount) {
+          await writePlatformAudit(user.id, "platform.admin.revoked", "platform_admin",
+            String(targetUserId), { email: target.rows[0].email });
+        }
+        return {
+          message: revoked.rowCount
+            ? "Super Admin access revoked."
+            : "This user is not a database Super Admin.",
+        };
       }
 
       if (value.action === "plan.save") {

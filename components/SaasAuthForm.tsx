@@ -37,6 +37,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
   const [verificationEmailSent, setVerificationEmailSent] = useState(false);
   const [verificationRequired, setVerificationRequired] = useState(true);
   const [creationAttempted, setCreationAttempted] = useState(false);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,18 +76,21 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
         setAccountCreated(true);
         setVerificationEmailSent(result.verificationEmailSent === true);
         setVerificationRequired(result.verificationRequired !== false);
+        setIsPlatformAdmin(result.isPlatformAdmin === true);
         if (typeof result.tenantSubdomain === "string") {
           setValues((current) => ({ ...current, tenantSubdomain: result.tenantSubdomain }));
         }
         setMessage(result.message);
         if (result.verificationRequired === false) {
           setShowResend(false);
+          router.replace(result.isPlatformAdmin ? "/platform-admin" : "/saas");
+          router.refresh();
         } else {
           setShowResend(true);
         }
         return;
       }
-      router.replace("/saas");
+      router.replace(result.isPlatformAdmin ? "/platform-admin" : "/saas");
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Request failed.");
@@ -153,7 +157,12 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
         )}
         {accountCreated && !verificationRequired && (
           <div className="stack">
-            <Link className="button primary full" href="/saas">Open business workspace</Link>
+            <Link
+              className="button primary full"
+              href={isPlatformAdmin ? "/platform-admin" : "/saas"}
+            >
+              {isPlatformAdmin ? "Open super admin dashboard" : "Open business workspace"}
+            </Link>
           </div>
         )}
         {showResend && mode === "register" && (
