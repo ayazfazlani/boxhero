@@ -6,3 +6,4 @@ data/
 public/uploads/
 *.tsbuildinfo
 backu*
+ref/
