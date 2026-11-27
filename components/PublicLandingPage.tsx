@@ -65,6 +65,29 @@ export function PublicLandingPage({
   const [pricingCycle, setPricingCycle] = useState<"monthly" | "yearly">("monthly");
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [mockupTab, setMockupTab] = useState<"pos" | "storefront">("pos");
+  const [activeIndustry, setActiveIndustry] = useState<string>("general");
+  const [demoQtys, setDemoQtys] = useState<[number, number, number]>([1, 1, 1]);
+  const [demoDiscountPct, setDemoDiscountPct] = useState<number>(0);
+  const [demoPaid, setDemoPaid] = useState(false);
+
+  const demoCatalog = [
+    { name: "Cotton Crewneck T-Shirt", sku: "SKU: 12323111 · Size: L · Black", price: 2500 },
+    { name: "Slim Fit Denim Jeans", sku: "SKU: 123232 · Waist: 32 · Blue", price: 3800 },
+    { name: "Lattafa Body Spray 200ml", sku: "SKU: 1701650 · Fragrance EDP", price: 1650 },
+  ] as const;
+  const demoSubtotal = demoCatalog.reduce((sum, item, idx) => sum + item.price * demoQtys[idx], 0);
+  const demoDiscountAmt = Math.round((demoSubtotal * demoDiscountPct) / 100);
+  const demoTotal = Math.max(0, demoSubtotal - demoDiscountAmt);
+  const demoUnits = demoQtys.reduce((a, b) => a + b, 0);
+
+  const adjustDemoQty = (idx: 0 | 1 | 2, delta: number) => {
+    setDemoPaid(false);
+    setDemoQtys((prev) => {
+      const next: [number, number, number] = [...prev] as [number, number, number];
+      next[idx] = Math.max(0, Math.min(99, next[idx] + delta));
+      return next;
+    });
+  };
 
   const t = publicTranslations[currentLocale];
   const isRtl = availableLocales.find((l) => l.code === currentLocale)?.dir === "rtl";
@@ -107,8 +130,7 @@ export function PublicLandingPage({
 
       {/* Hero Section */}
       <section className="public-hero-section">
-        <div className="public-hero-glow glow-1" />
-        <div className="public-hero-glow glow-2" />
+        <div className="public-hero-grid-bg" aria-hidden="true" />
         <div className="public-container public-hero-inner">
           <div className="public-hero-content">
             <div className="public-hero-badge">
@@ -169,11 +191,50 @@ export function PublicLandingPage({
 
               {mockupTab === "pos" ? (
                 <div className="public-mockup-body">
+                  {demoPaid ? (
+                    <div className="public-mockup-receipt">
+                      <div className="public-mockup-receipt-head">
+                        <span className="public-tag-green"><IconCheck size={12} /> Sale Recorded</span>
+                        <strong>Invoice #POS-8492</strong>
+                        <small>J Mart · Register 01 · Cash</small>
+                      </div>
+                      <div className="public-mockup-receipt-lines">
+                        {demoCatalog.map((item, idx) => demoQtys[idx] > 0 && (
+                          <div className="summary-row" key={item.name}>
+                            <span>{demoQtys[idx]}× {item.name}</span>
+                            <span>Rs. {(item.price * demoQtys[idx]).toLocaleString()}</span>
+                          </div>
+                        ))}
+                        {demoDiscountAmt > 0 && (
+                          <div className="summary-row">
+                            <span>Discount ({demoDiscountPct}%)</span>
+                            <span>−Rs. {demoDiscountAmt.toLocaleString()}</span>
+                          </div>
+                        )}
+                        <div className="public-mockup-total">
+                          <span>Paid (Cash)</span>
+                          <strong>Rs. {demoTotal.toLocaleString()}</strong>
+                        </div>
+                      </div>
+                      <div className="public-mockup-actions-grid">
+                        <button type="button" className="public-mockup-btn" onClick={() => setDemoPaid(false)}>
+                          Back to Register
+                        </button>
+                        <button
+                          type="button"
+                          className="public-mockup-btn-secondary"
+                          onClick={() => { setDemoQtys([1, 1, 1]); setDemoDiscountPct(0); setDemoPaid(false); }}
+                        >
+                          New Sale
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
                   <div className="public-mockup-pos">
                     <div className="public-mockup-pos-head">
                       <div>
                         <strong>Quick POS Register</strong>
-                        <small className="muted">Order #POS-8492 · Register 01</small>
+                        <small className="muted">Order #POS-8492 · Click +/− to test live</small>
                       </div>
                       <span className="public-tag-green">
                         <IconBarcode size={12} /> Barcode Active
@@ -187,73 +248,74 @@ export function PublicLandingPage({
                     </div>
 
                     <div className="public-mockup-pos-items">
-                      <div className="public-mockup-item">
-                        <div className="item-icon-box">
-                          <IconShirt size={18} />
-                        </div>
-                        <div className="item-details">
-                          <strong className="item-name">Cotton Crewneck T-Shirt</strong>
-                          <span className="item-sub">SKU: 12323111 · Size: L · Black</span>
-                        </div>
-                        <div className="item-pricing">
-                          <strong className="item-price">Rs. 2,500</strong>
-                          <span className="item-qty">Qty: 1</span>
-                        </div>
-                      </div>
-
-                      <div className="public-mockup-item">
-                        <div className="item-icon-box">
-                          <IconPackage size={18} />
-                        </div>
-                        <div className="item-details">
-                          <strong className="item-name">Slim Fit Denim Jeans</strong>
-                          <span className="item-sub">SKU: 123232 · Waist: 32 · Blue</span>
-                        </div>
-                        <div className="item-pricing">
-                          <strong className="item-price">Rs. 3,800</strong>
-                          <span className="item-qty">Qty: 1</span>
-                        </div>
-                      </div>
-
-                      <div className="public-mockup-item">
-                        <div className="item-icon-box">
-                          <IconSparkles size={18} />
-                        </div>
-                        <div className="item-details">
-                          <strong className="item-name">Lattafa Body Spray 200ml</strong>
-                          <span className="item-sub">SKU: 1701650 · Fragrance EDP</span>
-                        </div>
-                        <div className="item-pricing">
-                          <strong className="item-price">Rs. 1,650</strong>
-                          <span className="item-qty">Qty: 1</span>
-                        </div>
-                      </div>
+                      {demoCatalog.map((item, idx) => {
+                        const IconComp = idx === 0 ? IconShirt : idx === 1 ? IconPackage : IconSparkles;
+                        return (
+                          <div className="public-mockup-item" key={item.name}>
+                            <div className="item-icon-box">
+                              <IconComp size={18} />
+                            </div>
+                            <div className="item-details">
+                              <strong className="item-name">{item.name}</strong>
+                              <span className="item-sub">{item.sku}</span>
+                            </div>
+                            <div className="item-pricing">
+                              <strong className="item-price">Rs. {(item.price * demoQtys[idx]).toLocaleString()}</strong>
+                              <div className="mockup-qty-stepper">
+                                <button type="button" aria-label={`Decrease ${item.name}`} onClick={() => adjustDemoQty(idx as 0 | 1 | 2, -1)}>−</button>
+                                <span>{demoQtys[idx]}</span>
+                                <button type="button" aria-label={`Increase ${item.name}`} onClick={() => adjustDemoQty(idx as 0 | 1 | 2, 1)}>+</button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <div className="public-mockup-summary">
                       <div className="summary-row">
-                        <span>Subtotal (3 items)</span>
-                        <span>Rs. 7,950</span>
+                        <span>Subtotal ({demoUnits} {demoUnits === 1 ? "unit" : "units"})</span>
+                        <span>Rs. {demoSubtotal.toLocaleString()}</span>
                       </div>
                       <div className="summary-row">
-                        <span>Sales Tax (0%)</span>
-                        <span className="text-green">Rs. 0</span>
+                        <span>
+                          Discount{" "}
+                          <button
+                            type="button"
+                            className="mockup-discount-chip"
+                            onClick={() => setDemoDiscountPct((d) => (d === 0 ? 10 : 0))}
+                          >
+                            {demoDiscountPct === 0 ? "+ Apply 10%" : "10% OFF ×"}
+                          </button>
+                        </span>
+                        <span className="text-green">{demoDiscountAmt > 0 ? `−Rs. ${demoDiscountAmt.toLocaleString()}` : "Rs. 0"}</span>
                       </div>
                       <div className="public-mockup-total">
                         <span>Grand Total</span>
-                        <strong>Rs. 7,950</strong>
+                        <strong>Rs. {demoTotal.toLocaleString()}</strong>
                       </div>
                     </div>
 
                     <div className="public-mockup-actions-grid">
-                      <button type="button" className="public-mockup-btn">
-                        <IconLightning size={15} /> Instant Cash Checkout
+                      <button
+                        type="button"
+                        className="public-mockup-btn"
+                        disabled={demoUnits === 0}
+                        onClick={() => setDemoPaid(true)}
+                      >
+                        <IconLightning size={15} /> Complete Sale
                       </button>
-                      <button type="button" className="public-mockup-btn-secondary">
-                        <IconReceipt size={15} /> Thermal Print
+                      <button
+                        type="button"
+                        className="public-mockup-btn-secondary"
+                        disabled={demoUnits === 0}
+                        onClick={() => setDemoPaid(true)}
+                      >
+                        <IconReceipt size={15} /> Preview Bill
                       </button>
                     </div>
                   </div>
+                  )}
                 </div>
               ) : (
                 <div className="public-mockup-body">
@@ -357,74 +419,121 @@ export function PublicLandingPage({
         </div>
       </section>
 
-      {/* Industry Verticals */}
+      {/* Industry Verticals — Interactive Switcher */}
       <section className="public-section public-industries-section">
         <div className="public-container">
           <div className="public-section-head">
-            <span className="public-section-badge">Industry Tailored</span>
+            <span className="public-section-badge">Built for Your Shop</span>
             <h2>{t.categories.title}</h2>
             <p>{t.categories.subtitle}</p>
           </div>
 
-          <div className="public-industries-grid">
-            <div className="public-industry-card">
-              <div className="industry-icon">
-                <IconCart size={22} />
+          {(() => {
+            const industries = [
+              {
+                key: "general",
+                label: t.categories.general,
+                icon: <IconCart size={18} />,
+                headline: "Fast counter checkout for grocery, marts & everyday retail",
+                desc: "Ring up hundreds of SKUs per shift with USB/Bluetooth barcode scanning, instant cash/mobile wallet/bank transfer billing, and multi-register stock control.",
+                bullets: ["80mm & 58mm thermal bill printing", "Cash, Card, Bank & Mobile Wallet checkout", "Real-time low stock alerts per branch"],
+                href: "/stores?category=general_retail",
+                cta: "Explore general stores",
+              },
+              {
+                key: "clothing",
+                label: t.categories.clothing,
+                icon: <IconShirt size={18} />,
+                headline: "Size, color & season variants without messy spreadsheets",
+                desc: "Manage every garment size and color under one product, transfer stock between boutique branches, and showcase collections on your online storefront.",
+                bullets: ["Size, color & material variant matrix", "Inter-branch stock transfers", "Photo-ready public catalog"],
+                href: "/stores?category=clothing",
+                cta: "Explore fashion boutiques",
+              },
+              {
+                key: "electronics",
+                label: t.categories.electronics,
+                icon: <IconLaptop size={18} />,
+                headline: "Track serial numbers, warranties & high-value stock",
+                desc: "Keep clean audit trails for every unit sold, record supplier purchase receipts, and issue itemized customer invoices for warranty claims.",
+                bullets: ["Serial & warranty note tracking on bills", "Supplier stock-in & cost valuation", "Full invoice history & reprints"],
+                href: "/stores?category=electronics",
+                cta: "Explore tech shops",
+              },
+              {
+                key: "mobile",
+                label: t.categories.mobile,
+                icon: <IconSmartphone size={18} />,
+                headline: "Counter sales + repair tickets in one workspace",
+                desc: "Sell phones and accessories at the counter while tracking device intake, repair service jobs, and spare parts consumption.",
+                bullets: ["Repair intake & service job tracking", "Spare parts stock deduction", "IMEI / device notes on invoices"],
+                href: "/stores?category=mobile",
+                cta: "Explore mobile stores",
+              },
+              {
+                key: "pharmacy",
+                label: t.categories.pharmacy,
+                icon: <IconPill size={18} />,
+                headline: "Batch & expiry control that prevents dead stock",
+                desc: "Monitor medicine lot numbers and expiry dates, look up generic equivalents fast, and print clear itemized customer bills.",
+                bullets: ["Batch & lot expiry tracking", "Fast generic & SKU lookup", "Audit-ready sales & stock ledger"],
+                href: "/stores?category=pharmacy",
+                cta: "Explore pharmacies",
+              },
+              {
+                key: "hotel",
+                label: t.categories.hotel,
+                icon: <IconCoffee size={18} />,
+                headline: "Hospitality & mini-bar inventory under control",
+                desc: "Track room amenities, mini-bar stock, and front-desk guest charges from a single cloud dashboard.",
+                bullets: ["Room & amenity stock tracking", "Multi-location inventory balances", "Shift-ready sales & usage reports"],
+                href: "/stores?category=hotel",
+                cta: "Explore hotels",
+              },
+            ];
+            const current = industries.find((item) => item.key === activeIndustry) ?? industries[0];
+            return (
+              <div className="public-industry-showcase">
+                <div className="public-industry-tabs" role="tablist" aria-label="Business categories">
+                  {industries.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={current.key === item.key}
+                      className={`public-industry-tab ${current.key === item.key ? "active" : ""}`}
+                      onClick={() => setActiveIndustry(item.key)}
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="public-industry-panel" role="tabpanel">
+                  <div className="public-industry-panel-main">
+                    <div className="industry-icon">{current.icon}</div>
+                    <h3>{current.headline}</h3>
+                    <p>{current.desc}</p>
+                    <Link href={current.href} className="public-btn-primary">
+                      {current.cta} →
+                    </Link>
+                  </div>
+                  <ul className="public-industry-bullets">
+                    {current.bullets.map((bullet) => (
+                      <li key={bullet}>
+                        <IconCheck size={16} />
+                        <span>{bullet}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
-              <h3>{t.categories.general}</h3>
-              <p>Quick barcode scanning, multiple registers, wholesale/retail pricing tiers, and daily cash-drawer balancing.</p>
-              <Link href="/stores?category=general_retail" className="industry-link">Explore general stores →</Link>
-            </div>
-
-            <div className="public-industry-card">
-              <div className="industry-icon">
-                <IconShirt size={22} />
-              </div>
-              <h3>{t.categories.clothing}</h3>
-              <p>Color, size, and material matrix variants. Track fashion apparel stock across boutique branches with photo catalogs.</p>
-              <Link href="/stores?category=clothing" className="industry-link">Explore fashion boutiques →</Link>
-            </div>
-
-            <div className="public-industry-card">
-              <div className="industry-icon">
-                <IconLaptop size={22} />
-              </div>
-              <h3>{t.categories.electronics}</h3>
-              <p>Serial number & IMEI tracking, warranty records, supplier POs, and technical accessories inventory.</p>
-              <Link href="/stores?category=electronics" className="industry-link">Explore tech shops →</Link>
-            </div>
-
-            <div className="public-industry-card">
-              <div className="industry-icon">
-                <IconSmartphone size={22} />
-              </div>
-              <h3>{t.categories.mobile}</h3>
-              <p>Device intake, repair service job tickets, spare parts consumption, and accessories counter sales.</p>
-              <Link href="/stores?category=mobile" className="industry-link">Explore mobile stores →</Link>
-            </div>
-
-            <div className="public-industry-card">
-              <div className="industry-icon">
-                <IconPill size={22} />
-              </div>
-              <h3>{t.categories.pharmacy}</h3>
-              <p>Medicine batch numbers, lot expiry dates, prescription verification flags, and generic substitution lookup.</p>
-              <Link href="/stores?category=pharmacy" className="industry-link">Explore pharmacies →</Link>
-            </div>
-
-            <div className="public-industry-card">
-              <div className="industry-icon">
-                <IconCoffee size={22} />
-              </div>
-              <h3>{t.categories.hotel}</h3>
-              <p>Room inventory, guest check-in/checkout, mini-bar stock tracking, and hospitality POS amenities.</p>
-              <Link href="/stores?category=hotel" className="industry-link">Explore hotels →</Link>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       </section>
 
-      {/* Core Features */}
+      {/* Core Features — Bento Layout */}
       <section className="public-section public-features-section" id="features">
         <div className="public-container">
           <div className="public-section-head">
@@ -433,53 +542,59 @@ export function PublicLandingPage({
             <p>{t.features.subtitle}</p>
           </div>
 
-          <div className="public-features-grid">
-            <div className="public-feature-card">
-              <div className="feature-icon-box">
-                <IconLightning size={24} />
-              </div>
+          <div className="public-bento-grid">
+            <div className="public-bento-hero-card dark">
+              <div className="bento-card-eyebrow"><IconLightning size={15} /> Counter Speed</div>
               <h3>{t.features.posTitle}</h3>
               <p>{t.features.posDesc}</p>
+              <div className="bento-pill-row">
+                <span>USB &amp; Bluetooth Scanners</span>
+                <span>80mm / 58mm / A4 Bills</span>
+                <span>Cash, Bank &amp; Wallet</span>
+              </div>
             </div>
 
-            <div className="public-feature-card">
-              <div className="feature-icon-box">
-                <IconBuilding size={24} />
-              </div>
-              <h3>{t.features.inventoryTitle}</h3>
-              <p>{t.features.inventoryDesc}</p>
-            </div>
-
-            <div className="public-feature-card">
-              <div className="feature-icon-box">
-                <IconGlobe size={24} />
-              </div>
+            <div className="public-bento-hero-card emerald">
+              <div className="bento-card-eyebrow"><IconWhatsApp size={15} /> Online + WhatsApp</div>
               <h3>{t.features.storefrontTitle}</h3>
               <p>{t.features.storefrontDesc}</p>
+              <div className="bento-pill-row">
+                <span>Custom Store URL</span>
+                <span>1-Click WhatsApp Order</span>
+                <span>Live Stock Sync</span>
+              </div>
             </div>
 
-            <div className="public-feature-card">
-              <div className="feature-icon-box">
-                <IconChart size={24} />
+            <div className="public-bento-mini-card">
+              <div className="feature-icon-box"><IconBuilding size={20} /></div>
+              <div>
+                <h3>{t.features.inventoryTitle}</h3>
+                <p>{t.features.inventoryDesc}</p>
               </div>
-              <h3>{t.features.analyticsTitle}</h3>
-              <p>{t.features.analyticsDesc}</p>
             </div>
 
-            <div className="public-feature-card">
-              <div className="feature-icon-box">
-                <IconUsers size={24} />
+            <div className="public-bento-mini-card">
+              <div className="feature-icon-box"><IconChart size={20} /></div>
+              <div>
+                <h3>{t.features.analyticsTitle}</h3>
+                <p>{t.features.analyticsDesc}</p>
               </div>
-              <h3>{t.features.teamTitle}</h3>
-              <p>{t.features.teamDesc}</p>
             </div>
 
-            <div className="public-feature-card">
-              <div className="feature-icon-box">
-                <IconSmartphone size={24} />
+            <div className="public-bento-mini-card">
+              <div className="feature-icon-box"><IconUsers size={20} /></div>
+              <div>
+                <h3>{t.features.teamTitle}</h3>
+                <p>{t.features.teamDesc}</p>
               </div>
-              <h3>{t.features.devicesTitle}</h3>
-              <p>{t.features.devicesDesc}</p>
+            </div>
+
+            <div className="public-bento-mini-card">
+              <div className="feature-icon-box"><IconSmartphone size={20} /></div>
+              <div>
+                <h3>{t.features.devicesTitle}</h3>
+                <p>{t.features.devicesDesc}</p>
+              </div>
             </div>
           </div>
         </div>
@@ -715,7 +830,7 @@ export function PublicLandingPage({
         <div className="public-container">
           <div className="public-cta-banner">
             <h2>Ready to transform your retail and inventory operations?</h2>
-            <p>Join dozens of businesses using Stockify to speed up checkouts, eliminate stock errors, and sell online.</p>
+            <p>Join growing shops using POS for Shops to speed up checkouts, eliminate stock errors, and sell online.</p>
             <div className="public-cta-banner-actions">
               <Link href="/saas/register" className="public-btn-primary public-btn-lg">
                 Create Your Free Account Now
