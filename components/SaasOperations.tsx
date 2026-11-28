@@ -406,10 +406,11 @@ export function SaasOperations({
       return false;
     }
     const variant = data.variants.find((candidate) =>
-      candidate.barcode?.toLocaleLowerCase() === barcode.toLocaleLowerCase()
+      candidate.barcode?.toLocaleLowerCase() === barcode.toLocaleLowerCase() ||
+      candidate.sku?.toLocaleLowerCase() === barcode.toLocaleLowerCase()
     );
     if (!variant) {
-      setFormError(`No active product matches barcode ${barcode}.`);
+      setFormError(`No active product matches barcode or SKU ${barcode}.`);
       return false;
     }
     setFormError("");
@@ -865,7 +866,7 @@ export function SaasOperations({
                   <div className="saas-empty-state">
                     <strong>No active product variants</strong>
                     <span>Add products before recording stock out.</span>
-                    <Link className="button primary" href="/saas/catalog">Open products</Link>
+                    <Link className="button primary" href="/app/catalog">Open products</Link>
                   </div>
                 ) : (
                   <>
@@ -933,7 +934,7 @@ export function SaasOperations({
 
                     {data.barcodeScanningEnabled && (
                       <form className="saas-barcode-scan" onSubmit={submitBarcode}>
-                        <label>Scan barcode<input autoFocus autoComplete="off" inputMode="none" value={barcodeText} onChange={(event) => setBarcodeText(event.target.value)} placeholder="Scan or enter barcode, then press Enter" /></label>
+                        <label>Scan barcode or SKU<input autoFocus autoComplete="off" inputMode="none" value={barcodeText} onChange={(event) => setBarcodeText(event.target.value)} placeholder="Scan or enter barcode or SKU, then press Enter" /></label>
                         <button className="button" type="submit" disabled={!barcodeText.trim()}>Add item</button>
                         <button className="button" type="button" onClick={() => { setCameraError(""); setScannerOpen(true); }}>Use camera</button>
                       </form>
@@ -1125,7 +1126,7 @@ export function SaasOperations({
                   <div className="saas-empty-state">
                     <strong>No active product variants</strong>
                     <span>Add products before recording stock in.</span>
-                    <Link className="button primary" href="/saas/catalog">Open products</Link>
+                    <Link className="button primary" href="/app/catalog">Open products</Link>
                   </div>
                 ) : (
                   <>
@@ -1179,7 +1180,7 @@ export function SaasOperations({
                     )}
                     {data.barcodeScanningEnabled && (
                       <form className="saas-barcode-scan" onSubmit={submitBarcode}>
-                        <label>Scan barcode<input autoComplete="off" inputMode="none" value={barcodeText} onChange={(event) => setBarcodeText(event.target.value)} placeholder="Scan or enter barcode, then press Enter" /></label>
+                        <label>Scan barcode or SKU<input autoComplete="off" inputMode="none" value={barcodeText} onChange={(event) => setBarcodeText(event.target.value)} placeholder="Scan or enter barcode or SKU, then press Enter" /></label>
                         <button className="button" type="submit" disabled={!barcodeText.trim()}>Add item</button>
                         <button className="button" type="button" onClick={() => { setCameraError(""); setScannerOpen(true); }}>Use camera</button>
                       </form>
@@ -1482,7 +1483,7 @@ export function SaasOperations({
                 <div className="saas-empty-state">
                   <strong>No active product variants</strong>
                   <span>Add products before recording inventory.</span>
-                  <Link className="button primary" href="/saas/catalog">Open products</Link>
+                  <Link className="button primary" href="/app/catalog">Open products</Link>
                 </div>
               ) : (
                 <form className="saas-movement-form" onSubmit={(event) => void submitMovement(event)}>
@@ -1506,7 +1507,7 @@ export function SaasOperations({
 
           {(section === "analytics" || section === "summary") && (
             <section className="saas-card saas-operations-card">
-              <div className="saas-section-heading"><div><span className="muted">STOCK ALERTS</span><h2>Low stock</h2></div><Link className="button" href="/saas/catalog">Manage products</Link></div>
+              <div className="saas-section-heading"><div><span className="muted">STOCK ALERTS</span><h2>Low stock</h2></div><Link className="button" href="/app/catalog">Manage products</Link></div>
               {!lowStock.length ? <div className="saas-empty-state"><strong>No low-stock products</strong><span>Items with five or fewer units are shown here.</span></div> : (
                 <div className="saas-table-wrap saas-inventory-table-wrap"><table className="saas-table saas-inventory-table"><thead><tr><th>Product</th><th>Variant</th><th>On hand</th><th>Cost value</th></tr></thead><tbody>
                   {lowStock.map((variant) => <tr key={variant.variant_id}>

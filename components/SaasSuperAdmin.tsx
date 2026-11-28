@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
+import { SaasBlogAdmin } from "@/components/SaasBlogAdmin";
 
 type PlanFeature = { key: string; enabled: boolean; limit: number | string | null };
 type BillingPrice = { id?: number; stripePriceId: string; currency: string; interval: "month" | "year"; active: boolean };
@@ -73,13 +74,14 @@ type AdminData = {
   webhookEvents: Array<Record<string, unknown>>;
 };
 
-type AdminPanel = "overview" | "tenants" | "subscriptions" | "plans" | "users" | "activity";
+type AdminPanel = "overview" | "tenants" | "subscriptions" | "plans" | "users" | "blogs" | "activity";
 
 const adminNavigation: Array<{ id: AdminPanel; title: string; icon: string; group: string }> = [
   { id: "overview", title: "Overview", icon: "⌂", group: "Platform" },
   { id: "tenants", title: "Tenants", icon: "▣", group: "Platform" },
   { id: "subscriptions", title: "Subscriptions & billing", icon: "＄", group: "Commerce" },
   { id: "plans", title: "Plans & pricing", icon: "◇", group: "Commerce" },
+  { id: "blogs", title: "Blogs", icon: "✎", group: "Content" },
   { id: "users", title: "Users", icon: "♙", group: "Manage" },
   { id: "activity", title: "Activity & audit", icon: "◷", group: "Manage" },
 ];
@@ -318,7 +320,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
     try {
       const response = await fetch("/api/saas/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Could not sign out. Please try again.");
-      router.replace("/saas/login");
+      router.replace("/login");
       router.refresh();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not sign out.");
@@ -358,7 +360,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
         </div>
         <div>
           <span className="platform-admin-identity">{user.name} · {user.email}</span>
-          <Link className="button" href="/saas">Tenant workspace</Link>
+          <Link className="button" href="/app">Tenant workspace</Link>
         </div>
       </header>
       <button type="button" className="platform-admin-sidebar-backdrop" aria-label="Close platform navigation" onClick={() => setSidebarOpen(false)} />
@@ -368,7 +370,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
             <span aria-hidden="true">◆</span>
             <span><strong>SHUMBURO</strong><small>PLATFORM ADMIN</small></span>
           </Link>
-          {(["Platform", "Commerce", "Manage"] as const).map((group) => (
+          {(["Platform", "Commerce", "Content", "Manage"] as const).map((group) => (
             <div className="platform-admin-nav-group" key={group}>
               <span>{group}</span>
               <nav aria-label={`${group} administration`}>
@@ -412,15 +414,19 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                   ? "Monitor billing state, subscription periods, and payment follow-up."
                   : activePanel === "plans"
                     ? "Manage platform plans, entitlements, and Stripe price mappings."
-                    : activePanel === "users"
-                      ? "Search platform accounts and manage tenant membership access."
-                      : "Review platform administrator actions and billing events."}</p>
+                    : activePanel === "blogs"
+                      ? "Create and publish blog posts with Cloudinary images for SEO and marketing."
+                      : activePanel === "users"
+                        ? "Search platform accounts and manage tenant membership access."
+                        : "Review platform administrator actions and billing events."}</p>
           </div>
           <button type="button" className="button" onClick={() => void loadData()}>Refresh</button>
         </header>
       {notice && <div className="notice success" role="status">{notice}</div>}
       {error && <div className="notice error" role="alert">{error}</div>}
-      {loading ? <section className="saas-card"><p>Loading platform data…</p></section> : data && (
+      {activePanel === "blogs" ? (
+        <SaasBlogAdmin />
+      ) : loading ? <section className="saas-card"><p>Loading platform data…</p></section> : data && (
         <>
           {activePanel === "overview" && (
             <section className="platform-admin-overview">

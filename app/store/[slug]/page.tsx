@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { saasQuery } from "@/lib/saas-db";
+import { getSiteUrl } from "@/lib/site-url";
 import { PublicStorefront } from "@/components/PublicStorefront";
 
 export const dynamic = "force-dynamic";
@@ -71,7 +72,7 @@ export default async function PublicStorePage({ params }: PageProps) {
   if (!slug) notFound();
 
   const store = await getStorefrontMetadata(slug);
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://stockify.dev";
+  const appUrl = getSiteUrl();
 
   const jsonLd = store
     ? {

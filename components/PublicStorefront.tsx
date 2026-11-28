@@ -27,6 +27,7 @@ export interface PublicVariant {
   category_name: string | null;
   public_slug: string | null;
   featured_image_url: string | null;
+  images: string[];
   seo_title: string | null;
   seo_description: string | null;
   variant_id: string;
@@ -270,7 +271,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
   function getWhatsAppUrl(product: PublicVariant) {
     const rawPhone = data?.store.whatsapp_phone || "";
     const cleanPhone = rawPhone.replace(/[^0-9]/g, "");
-    const storeUrl = typeof window !== "undefined" ? window.location.href : `https://stockify.jamitrading.com/store/${slug}`;
+    const storeUrl = typeof window !== "undefined" ? window.location.href : `/store/${slug}`;
     const text = `Hello! I would like to order "${product.name}" from your store (${storeUrl}). Price: ${product.currency} ${Number(product.price).toLocaleString()}. Are you available?`;
     return cleanPhone
       ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(text)}`
@@ -310,7 +311,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
     "description": store.description || `Online store for ${store.name}`,
     "currenciesAccepted": store.default_currency,
     "paymentAccepted": "Cash on Delivery, Direct Payment",
-    "url": typeof window !== "undefined" ? window.location.href : `https://stockify.jamitrading.com/store/${slug}`,
+    "url": typeof window !== "undefined" ? window.location.href : `/store/${slug}`,
     "address": locations[0] ? {
       "@type": "PostalAddress",
       "addressLocality": locations[0].city || "",
@@ -621,6 +622,14 @@ export function PublicStorefront({ slug }: { slug: string }) {
                 ) : (
                   <div className="prod-img-fallback big">
                     <IconPackage size={36} />
+                  </div>
+                )}
+                {quickViewProduct.images?.length > 1 && (
+                  <div className="quickview-image-gallery">
+                    {quickViewProduct.images.map((image, index) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={`${image}-${index}`} src={image} alt={`${quickViewProduct.name} ${index + 1}`} />
+                    ))}
                   </div>
                 )}
               </div>

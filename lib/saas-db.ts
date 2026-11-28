@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
 
 const clientStorage = new AsyncLocalStorage<PoolClient>();
+const clientQueues = new WeakMap<PoolClient, Promise<unknown>>();
 const tenantLockKey = "saas_pg_pool";
 type PoolGlobal = typeof globalThis & { [tenantLockKey]?: Pool };
 
@@ -26,12 +27,37 @@ function getPool(): Pool {
   return globalPool[tenantLockKey];
 }
 
+/**
+ * pg clients cannot run concurrent queries. Tenant/admin helpers bind one
+ * client via AsyncLocalStorage, so Promise.all(saasQuery...) must be serialized.
+ */
+function queryOnClient<Row extends QueryResultRow>(
+  client: PoolClient,
+  sql: string,
+  values: unknown[]
+): Promise<QueryResult<Row>> {
+  const previous = clientQueues.get(client) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(() => client.query<Row>(sql, values));
+  clientQueues.set(
+    client,
+    next.then(
+      () => undefined,
+      () => undefined
+    )
+  );
+  return next;
+}
+
 export async function saasQuery<Row extends QueryResultRow = QueryResultRow>(
   sql: string,
   values: unknown[] = []
 ): Promise<QueryResult<Row>> {
   const client = clientStorage.getStore();
-  return client ? client.query<Row>(sql, values) : getPool().query<Row>(sql, values);
+  return client
+    ? queryOnClient<Row>(client, sql, values)
+    : getPool().query<Row>(sql, values);
 }
 
 export async function saasTransaction<T>(

@@ -26,18 +26,19 @@ const links: Array<{
   permission: string | null;
   organizationPermission?: boolean;
 }> = [
-    { href: "/saas", title: "Dashboard", icon: "⌂", permission: null },
-    { href: "/saas/catalog", title: "Products", icon: "▦", permission: "catalog.read" },
-    { href: "/saas/stock-in", title: "Stock In", icon: "↗", permission: "inventory.read" },
-    { href: "/saas/stock-out", title: "Stock Out", icon: "↙", permission: "inventory.read" },
-    { href: "/saas/adjust", title: "Adjust", icon: "±", permission: "inventory.read" },
-    { href: "/saas/transactions", title: "Transactions", icon: "⇄", permission: "inventory.read" },
-    { href: "/saas/analytics", title: "Analytics", icon: "▥", permission: "inventory.read" },
-    { href: "/saas/reports", title: "Sales Reports", icon: "▤", permission: "inventory.read" },
-    { href: "/saas/summary", title: "Summary", icon: "◫", permission: "inventory.read" },
-    { href: "/saas/stores", title: "Stores", icon: "⌖", permission: "stores.manage" },
-    { href: "/saas/team", title: "Team & roles", icon: "♙", permission: "team.manage", organizationPermission: true },
-    { href: "/saas/settings", title: "Settings", icon: "⚙", permission: "stores.manage", organizationPermission: true },
+    { href: "/app", title: "Dashboard", icon: "⌂", permission: null },
+    { href: "/app/catalog", title: "Products", icon: "▦", permission: "catalog.read" },
+    { href: "/app/labels", title: "Bulk labels", icon: "▤", permission: "catalog.read" },
+    { href: "/app/stock-in", title: "Stock In", icon: "↗", permission: "inventory.read" },
+    { href: "/app/stock-out", title: "Stock Out", icon: "↙", permission: "inventory.read" },
+    { href: "/app/adjust", title: "Adjust", icon: "±", permission: "inventory.read" },
+    { href: "/app/transactions", title: "Transactions", icon: "⇄", permission: "inventory.read" },
+    { href: "/app/analytics", title: "Analytics", icon: "▥", permission: "inventory.read" },
+    { href: "/app/reports", title: "Sales Reports", icon: "▤", permission: "inventory.read" },
+    { href: "/app/summary", title: "Summary", icon: "◫", permission: "inventory.read" },
+    { href: "/app/stores", title: "Stores", icon: "⌖", permission: "stores.manage" },
+    { href: "/app/team", title: "Team & roles", icon: "♙", permission: "team.manage", organizationPermission: true },
+    { href: "/app/settings", title: "Settings", icon: "⚙", permission: "stores.manage", organizationPermission: true },
   ];
 
 export function SaasWorkspaceShell({
@@ -83,7 +84,7 @@ export function SaasWorkspaceShell({
     try {
       const response = await fetch("/api/saas/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Could not sign out. Please try again.");
-      router.replace("/saas/login");
+      router.replace("/login");
       router.refresh();
     } catch (error) {
       setLogoutError(error instanceof Error ? error.message : "Could not sign out.");
@@ -103,7 +104,7 @@ export function SaasWorkspaceShell({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not switch business account.");
       window.localStorage.removeItem("saas-selected-store");
-      router.replace("/saas");
+      router.replace("/app");
       router.refresh();
     } catch (error) {
       setAccountError(error instanceof Error ? error.message : "Could not switch business account.");
@@ -129,7 +130,7 @@ export function SaasWorkspaceShell({
           onClick={() => setMenuOpen(false)}
         />
         <aside className="saas-sidebar">
-          <Link className="saas-brand" href="/saas" onClick={() => setMenuOpen(false)}>
+          <Link className="saas-brand" href="/app" onClick={() => setMenuOpen(false)}>
             <img
               src="/icons/android/android-launchericon-192-192.png"
               alt=""

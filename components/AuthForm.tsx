@@ -77,8 +77,7 @@ export function AuthForm({ mode, token = "", initialEmail = "" }: { mode: Mode; 
         </form>
         <div className="auth-links" suppressHydrationWarning>
           {mode === "login" && <Link href="/forgot-password">Forgot your password?</Link>}
-          {mode === "login" && <Link href="/saas/login">Sign in to business account (SaaS)</Link>}
-          {mode === "login" && <Link href="/saas/register">Create a business account</Link>}
+          {mode === "login" && <Link href="/register">Create a business account</Link>}
           {(mode === "forgot" || mode === "reset") && <Link href="/login">Back to sign in</Link>}
           {mode === "register" && <Link href="/login">Already have an account? Sign in</Link>}
         </div>

@@ -40,7 +40,7 @@ export default function PricingPage() {
                 <li><IconCheck size={16} /> Public online storefront with WhatsApp orders</li>
                 <li><IconCheck size={16} /> Basic sales reports</li>
               </ul>
-              <Link href="/saas/register" className="public-btn-secondary full-width">
+              <Link href="/register" className="public-btn-secondary full-width">
                 Get Started Free
               </Link>
             </div>
@@ -65,7 +65,7 @@ export default function PricingPage() {
                 <li><IconCheck size={16} /> Gross profit margins & audit logs</li>
                 <li><IconCheck size={16} /> Priority support</li>
               </ul>
-              <Link href="/saas/register" className="public-btn-primary full-width">
+              <Link href="/register" className="public-btn-primary full-width">
                 Start Growth Plan
               </Link>
             </div>
@@ -88,7 +88,7 @@ export default function PricingPage() {
                 <li><IconCheck size={16} /> Bulk Excel data import & export</li>
                 <li><IconCheck size={16} /> Dedicated account manager</li>
               </ul>
-              <Link href="/saas/register" className="public-btn-secondary full-width">
+              <Link href="/register" className="public-btn-secondary full-width">
                 Start Business Plan
               </Link>
             </div>

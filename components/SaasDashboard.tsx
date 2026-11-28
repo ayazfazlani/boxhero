@@ -64,9 +64,9 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
           <h2>{categoryLabels[user.organization.business_category] ?? "Business"} operations</h2>
           <p>Start managing this store’s products, product variants, and location-level stock.</p>
           <div className="saas-modules">
-            <Link className="saas-module saas-module-link" href="/saas/catalog">Products & inventory</Link>
-            <Link className="saas-module saas-module-link" href="/saas/transactions">Transactions</Link>
-            <Link className="saas-module saas-module-link" href="/saas/analytics">Analytics</Link>
+            <Link className="saas-module saas-module-link" href="/app/catalog">Products & inventory</Link>
+            <Link className="saas-module saas-module-link" href="/app/transactions">Transactions</Link>
+            <Link className="saas-module saas-module-link" href="/app/analytics">Analytics</Link>
             {modules.filter((module) => !["Product catalog", "Inventory & locations"].includes(module)).map((module) => <span className="saas-module" key={module}>{module} · coming next</span>)}
           </div>
         </article>

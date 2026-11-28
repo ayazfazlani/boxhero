@@ -71,7 +71,7 @@ Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` in `
 
 ## SaaS account signup
 
-Visit `/saas/register` to create a business account with your name, email, password and confirmation, business category, and requested tenant subdomain. The success screen confirms account creation and shows the chosen subdomain. Email verification is required before SaaS sign-in; sign-in uses only email and password.
+Visit `/register` to create a business account with your name, email, password and confirmation, business category, and requested tenant subdomain. The success screen confirms account creation and shows the chosen subdomain. Email verification is required before SaaS sign-in; sign-in uses only email and password.
 
 In development (`NODE_ENV` is not `production`), signup verifies and activates the account in the same database transaction and signs the new owner in immediately, so SMTP is not required for local testing. Production continues to require email verification.
 

@@ -41,7 +41,7 @@ export function SaasVerifyForm({ token }: { token: string }) {
             {busy ? "Verifying…" : "Verify email address"}
           </button>
         )}
-        {message && <div className="auth-links"><Link href="/saas/login">Continue to sign in</Link></div>}
+        {message && <div className="auth-links"><Link href="/login">Continue to sign in</Link></div>}
       </section>
     </main>
   );

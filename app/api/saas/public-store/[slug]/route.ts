@@ -44,6 +44,17 @@ export async function GET(
 
     const result = await saasTransaction(async () => {
       await saasQuery("SELECT set_config('app.tenant_id', $1, true)", [String(organizationId)]);
+      const imageTable = await saasQuery<{ available: boolean }>(
+        "SELECT to_regclass('public.product_images') IS NOT NULL AS available"
+      );
+      const productImagesSelect = imageTable.rows[0].available
+        ? `COALESCE((
+             SELECT jsonb_agg(pi.image_url ORDER BY pi.sort_order, pi.id)
+             FROM product_images pi
+             WHERE pi.organization_id = p.organization_id
+               AND pi.store_id = p.store_id AND pi.product_id = p.id
+           ), '[]'::jsonb) AS images`
+        : "CASE WHEN p.featured_image_url IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(p.featured_image_url) END AS images";
       const [store, locations, products] = await Promise.all([
         saasQuery(
           `SELECT s.id, COALESCE(fs.name, s.name) AS name, s.slug AS store_slug,
@@ -75,6 +86,7 @@ export async function GET(
                   COALESCE(p.public_description, p.description) AS description,
                   p.brand, p.category_name, p.public_slug,
                   p.featured_image_url, p.seo_title, p.seo_description,
+                  ${productImagesSelect},
                   v.id AS variant_id, v.sku, v.options, v.price, v.currency,
                   COALESCE((
                     SELECT sum(ib.quantity)

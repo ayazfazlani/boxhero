@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import { saasQuery } from "@/lib/saas-db";
+import { getSiteUrl } from "@/lib/site-url";
 import { PublicLandingPage, type FeaturedStore, type FeaturedPost } from "@/components/PublicLandingPage";
 
 export const dynamic = "force-dynamic";
+
+const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
   title: "POS for Shops — Modern Retail POS & Multi-Store Inventory Management Software",
@@ -12,7 +15,7 @@ export const metadata: Metadata = {
     title: "POS for Shops — Modern Retail POS & Inventory Software",
     description: "Replace clunky registers and spreadsheets with POS for Shops. High-speed billing, real-time inventory, and instant online storefronts.",
     type: "website",
-    url: "https://stockify.jamitrading.com",
+    url: siteUrl,
     siteName: "POS for Shops",
   },
   twitter: {
@@ -21,7 +24,7 @@ export const metadata: Metadata = {
     description: "Cloud POS, multi-location inventory tracking, and custom webshops for modern retail shops.",
   },
   alternates: {
-    canonical: "https://stockify.jamitrading.com",
+    canonical: siteUrl,
   },
 };
 
@@ -74,7 +77,7 @@ export default async function HomePage() {
     "publisher": {
       "@type": "Organization",
       "name": "POS for Shops Inc.",
-      "url": "https://stockify.jamitrading.com",
+      "url": siteUrl,
     },
   };
 

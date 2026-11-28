@@ -1,14 +1,15 @@
 import type { MetadataRoute } from "next";
+import { getSiteUrl } from "@/lib/site-url";
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://stockify.dev";
+  const baseUrl = getSiteUrl();
 
   return {
     rules: [
       {
         userAgent: "*",
         allow: ["/", "/stores", "/store/*", "/blog", "/blog/*", "/pricing", "/privacy", "/terms", "/refund"],
-        disallow: ["/saas/", "/api/", "/customers", "/inventory", "/orders", "/reports", "/settings", "/transfers", "/adjustments"],
+        disallow: ["/app/", "/login", "/register", "/verify", "/platform-admin", "/saas/", "/api/", "/customers", "/inventory", "/orders", "/reports", "/settings", "/transfers", "/adjustments"],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

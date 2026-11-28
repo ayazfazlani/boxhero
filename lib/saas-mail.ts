@@ -9,7 +9,7 @@ function verificationUrl(token: string): string {
   if (!["http:", "https:"].includes(url.protocol)) {
     throw new Error("APP_URL must use HTTP or HTTPS.");
   }
-  url.pathname = "/saas/verify";
+  url.pathname = "/verify";
   url.search = new URLSearchParams({ token }).toString();
   return url.toString();
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { saasQuery } from "@/lib/saas-db";
+import { absoluteUrl, getSiteUrl } from "@/lib/site-url";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
 import { IconEye, IconRocket } from "@/components/icons/PublicIcons";
@@ -45,7 +46,7 @@ export async function generateMetadata({
 
     const title = post.meta_title || post.title;
     const description = post.meta_description || post.excerpt || "";
-    const canonical = post.canonical_url || `https://stockify.jamitrading.com/blog/${slug}`;
+    const canonical = post.canonical_url || absoluteUrl(`/blog/${slug}`);
     const image = post.og_image || post.featured_image || "/og-image.png";
 
     return {
@@ -120,6 +121,7 @@ export default async function BlogPostPage({
   const wordCount = (post.body || "").split(/\s+/).length;
   const readingTime = Math.max(1, Math.ceil(wordCount / 200));
 
+  const siteUrl = getSiteUrl();
   // Structured Data Schema
   const blogPostingSchema = {
     "@context": "https://schema.org",
@@ -131,12 +133,12 @@ export default async function BlogPostPage({
     "inLanguage": post.locale,
     "mainEntityOfPage": {
       "@type": "WebPage",
-      "@id": `https://stockify.jamitrading.com/blog/${post.slug}`,
+      "@id": absoluteUrl(`/blog/${post.slug}`),
     },
     "publisher": {
       "@type": "Organization",
       "name": "Stockify",
-      "url": "https://stockify.jamitrading.com",
+      "url": siteUrl,
     },
     "author": {
       "@type": "Person",
@@ -189,7 +191,7 @@ export default async function BlogPostPage({
               <strong>Share this guide:</strong>
               <div className="share-buttons">
                 <a
-                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${post.title} - https://stockify.jamitrading.com/blog/${post.slug}`)}`}
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${post.title} - ${absoluteUrl(`/blog/${post.slug}`)}`)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="share-btn whatsapp"
@@ -197,7 +199,7 @@ export default async function BlogPostPage({
                   WhatsApp
                 </a>
                 <a
-                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(post.title)}&url=${encodeURIComponent(`https://stockify.jamitrading.com/blog/${post.slug}`)}`}
+                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(post.title)}&url=${encodeURIComponent(absoluteUrl(`/blog/${post.slug}`))}`}
                   target="_blank"
                   rel="noreferrer"
                   className="share-btn twitter"
@@ -205,7 +207,7 @@ export default async function BlogPostPage({
                   Twitter / X
                 </a>
                 <a
-                  href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(`https://stockify.jamitrading.com/blog/${post.slug}`)}`}
+                  href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(absoluteUrl(`/blog/${post.slug}`))}`}
                   target="_blank"
                   rel="noreferrer"
                   className="share-btn linkedin"
@@ -225,7 +227,7 @@ export default async function BlogPostPage({
               <h3>Run your store with modern cloud POS & inventory</h3>
               <p>Get started with POS for Shops&apos; free forever tier. Real-time stock, barcode billing, and your own public storefront.</p>
             </div>
-            <Link href="/saas/register" className="public-btn-primary">
+            <Link href="/register" className="public-btn-primary">
               Create Free Store
             </Link>
           </div>

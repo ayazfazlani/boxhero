@@ -144,7 +144,7 @@ async function login(request: NextRequest) {
       return json(
         {
           error:
-            "This account is in a database without legacy inventory tables. If this is a business/SaaS account, please log in at /saas/login.",
+            "This account is in a database without legacy inventory tables. If this is a business account, please log in at /login.",
         },
         400
       );

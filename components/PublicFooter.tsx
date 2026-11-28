@@ -62,7 +62,7 @@ export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleC
               <li><Link href="/#features">Barcode Scanning & Labels</Link></li>
               <li><Link href="/stores">Turnkey Public Storefronts</Link></li>
               <li><Link href="/pricing">Pricing Plans & Free Tier</Link></li>
-              <li><Link href="/saas/register">Open Business Account</Link></li>
+              <li><Link href="/register">Open Business Account</Link></li>
             </ul>
           </div>
 
@@ -86,8 +86,8 @@ export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleC
               <li><Link href="/privacy">Privacy Policy</Link></li>
               <li><Link href="/terms">Terms of Service</Link></li>
               <li><Link href="/refund">Refund Policy</Link></li>
-              <li><Link href="/saas/login">Sign in to Store</Link></li>
-              <li><Link href="/saas/super-admin">Platform Super Admin</Link></li>
+              <li><Link href="/login">Sign in to Store</Link></li>
+              <li><Link href="/platform-admin">Platform Super Admin</Link></li>
             </ul>
           </div>
         </div>

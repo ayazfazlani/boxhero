@@ -89,10 +89,10 @@ export function PublicNavbar({
             )}
           </div>
 
-          <Link href="/saas/login" className="public-btn-ghost">
+          <Link href="/login" className="public-btn-ghost">
             {t.login}
           </Link>
-          <Link href="/saas/register" className="public-btn-primary">
+          <Link href="/register" className="public-btn-primary">
             {t.startFree}
           </Link>
 
@@ -128,8 +128,8 @@ export function PublicNavbar({
             <Link href="/pricing" onClick={() => setMobileMenuOpen(false)}>{t.pricing}</Link>
             <Link href="/blog" onClick={() => setMobileMenuOpen(false)}>{t.blog}</Link>
             <div className="public-mobile-divider" />
-            <Link href="/saas/login" className="public-mobile-login" onClick={() => setMobileMenuOpen(false)}>{t.login}</Link>
-            <Link href="/saas/register" className="public-btn-primary" onClick={() => setMobileMenuOpen(false)}>{t.startFree}</Link>
+            <Link href="/login" className="public-mobile-login" onClick={() => setMobileMenuOpen(false)}>{t.login}</Link>
+            <Link href="/register" className="public-btn-primary" onClick={() => setMobileMenuOpen(false)}>{t.startFree}</Link>
           </nav>
         </div>
       )}

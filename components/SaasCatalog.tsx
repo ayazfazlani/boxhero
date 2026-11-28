@@ -2,10 +2,20 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import JsBarcode from "jsbarcode";
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 
 type Store = SaasUser["stores"][number];
+type VariantForm = {
+  sku: string;
+  barcode: string;
+  options: string;
+  price: string;
+  cost: string;
+  quantity: string;
+  locationId: string;
+};
 type Location = {
   id: string | number;
   name: string;
@@ -39,6 +49,7 @@ type Product = {
   featured_image_url: string | null;
   description: string | null;
   brand: string | null;
+  images: string[];
   status: string;
   category_details: Record<string, string | number | boolean | null>;
   variants: Variant[];
@@ -47,21 +58,12 @@ type CatalogResponse = {
   store: { name: string; business_category: string; category_name: string; default_currency: string };
   products: Array<Record<string, unknown>>;
   productCategories: string[];
+  brandOptions: string[];
   locations: Location[];
   barcodeScanningEnabled: boolean;
   productLimit: number | null;
   productCount: number;
 };
-type VariantForm = {
-  sku: string;
-  barcode: string;
-  options: string;
-  price: string;
-  cost: string;
-  quantity: string;
-  locationId: string;
-};
-
 const categoryLabels: Record<string, string> = {
   general_retail: "General retail",
   clothing: "Clothing & fashion",
@@ -99,24 +101,6 @@ function freshVariant(locationId = ""): VariantForm {
   return { sku: "", barcode: "", options: "", price: "", cost: "", quantity: "0", locationId };
 }
 
-function parseOptions(value: string): Record<string, string> {
-  if (!value.trim()) return {};
-  const options: Record<string, string> = {};
-  for (const pair of value.split(",")) {
-    const separator = pair.indexOf("=");
-    if (separator <= 0 || separator === pair.length - 1) {
-      throw new Error("Write variant options like Color=Blue, Size=Medium.");
-    }
-    const key = pair.slice(0, separator).trim();
-    const option = pair.slice(separator + 1).trim();
-    if (!key || !option || key in options) {
-      throw new Error("Variant option names must be filled in and unique.");
-    }
-    options[key] = option;
-  }
-  return options;
-}
-
 export function SaasCatalog({ user }: { user: SaasUser }) {
   const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
   const [storeId, setStoreId] = useState(String(selectedStoreId || user.stores[0]?.id || ""));
@@ -130,8 +114,23 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
   const [name, setName] = useState("");
   const [brand, setBrand] = useState("");
   const [productCategory, setProductCategory] = useState("");
-  const [showBarcode, setShowBarcode] = useState(false);
   const [variants, setVariants] = useState<VariantForm[]>([freshVariant()]);
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [cameraVariantIndex, setCameraVariantIndex] = useState<number | null>(null);
+  const [cameraError, setCameraError] = useState("");
+  const cameraVideoRef = useRef<HTMLVideoElement>(null);
+  const [labelProduct, setLabelProduct] = useState<Product | null>(null);
+  const [labelQuantities, setLabelQuantities] = useState<Record<string, number>>({});
+  const [labelError, setLabelError] = useState("");
+  const [printLabels, setPrintLabels] = useState<Array<{
+    key: string;
+    name: string;
+    variant: string;
+    code: string;
+    price: string;
+    currency: string;
+  }>>([]);
   const [categoryData, setCategoryData] = useState<Record<string, string | boolean>>({
     prescriptionRequired: false,
   });
@@ -159,10 +158,17 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     setCategoryData({ prescriptionRequired: false });
   }, [storeId]);
 
+  useEffect(() => {
+    if (!formOpen) setCameraVariantIndex(null);
+  }, [formOpen]);
+
   const selectedStore = useMemo(
     () => user.stores.find((store) => store.id.toString() === storeId),
     [storeId, user.stores]
   );
+  const defaultLocation = catalog?.locations.find((location) => location.is_default)
+    ?? catalog?.locations[0]
+    ?? null;
 
   const loadCatalog = useCallback(async () => {
     if (!storeId) {
@@ -214,6 +220,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
           featured_image_url: typeof row.featured_image_url === "string" ? row.featured_image_url : null,
           description: typeof row.description === "string" ? row.description : null,
           brand: typeof row.brand === "string" ? row.brand : null,
+          images: [],
           status: String(row.status),
           category_details: row.category_details && typeof row.category_details === "object"
             ? row.category_details as Product["category_details"]
@@ -237,6 +244,12 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
           ? row.stock_by_location as Variant["stock_by_location"]
           : [],
       });
+      if (Array.isArray(row.product_images)) {
+        const images = row.product_images.filter((image): image is string => typeof image === "string");
+        product.images = images.length
+          ? images
+          : typeof row.featured_image_url === "string" ? [row.featured_image_url] : [];
+      }
     }
     return [...grouped.values()];
   }, [catalog?.products]);
@@ -253,6 +266,165 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     setCategoryData((current) => ({ ...current, [key]: value }));
   }
 
+  function prepareLabels(product: Product) {
+    setLabelProduct(product);
+    setLabelError("");
+    setLabelQuantities(Object.fromEntries(
+      product.variants.map((variant) => [variant.variant_id, 1])
+    ));
+  }
+
+  function printProductLabels() {
+    if (!labelProduct) return;
+    if (!catalog?.barcodeScanningEnabled) {
+      setLabelError("Barcode labels are not included in your current plan.");
+      return;
+    }
+    const totalLabels = Object.values(labelQuantities).reduce((total, quantity) => total + quantity, 0);
+    if (totalLabels > 500) {
+      setLabelError("Print no more than 500 labels at a time.");
+      return;
+    }
+    if (labelProduct.variants.some((variant) => {
+      const code = variant.barcode || variant.sku || `ITEM-${variant.variant_id}`;
+      return !/^[\x20-\x7e]{1,32}$/.test(code);
+    })) {
+      setLabelError("Barcodes and SKUs must be 1–32 printable ASCII characters to generate labels.");
+      return;
+    }
+    const labels = labelProduct.variants.flatMap((variant) => {
+      const quantity = labelQuantities[variant.variant_id] ?? 0;
+      if (quantity < 1) return [];
+      const optionLabel = Object.entries(variant.options)
+        .map(([key, value]) => `${key}: ${value}`)
+        .join(" · ");
+      const label = {
+        name: labelProduct.name,
+        variant: optionLabel,
+        code: variant.barcode || variant.sku || `ITEM-${variant.variant_id}`,
+        price: variant.price,
+        currency: variant.currency,
+      };
+      return Array.from({ length: quantity }, (_, index) => ({
+        ...label,
+        key: `${variant.variant_id}-${index}`,
+      }));
+    });
+    if (!labels.length) {
+      setLabelError("Choose at least one label to print.");
+      return;
+    }
+    setLabelError("");
+    setLabelProduct(null);
+    setPrintLabels(labels);
+  }
+
+  useEffect(() => {
+    if (!printLabels.length) return;
+    const clearLabels = () => setPrintLabels([]);
+    window.addEventListener("afterprint", clearLabels, { once: true });
+    const timer = window.setTimeout(() => window.print(), 100);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("afterprint", clearLabels);
+    };
+  }, [printLabels]);
+
+  useEffect(() => {
+    if (cameraVariantIndex === null) return;
+    const variantIndex = cameraVariantIndex;
+    let active = true;
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    async function startCamera() {
+      if (!catalog?.barcodeScanningEnabled) {
+        setCameraError("Barcode scanning is not included in your active plan.");
+        return;
+      }
+      const Detector = (window as Window & {
+        BarcodeDetector?: new (options?: { formats: string[] }) => {
+          detect(video: HTMLVideoElement): Promise<Array<{ rawValue: string }>>;
+        };
+      }).BarcodeDetector;
+      if (!Detector) {
+        setCameraError("Camera scanning is not supported by this browser. You can enter the barcode or use a USB scanner.");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+        });
+        if (!active) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const video = cameraVideoRef.current;
+        if (!video) throw new Error("The camera preview could not be started.");
+        video.srcObject = stream;
+        await video.play();
+        const detector = new Detector({
+          formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"],
+        });
+        const detect = async () => {
+          if (!active || !cameraVideoRef.current) return;
+          try {
+            const result = await detector.detect(cameraVideoRef.current);
+            const barcode = result.find((item) => item.rawValue.trim())?.rawValue.trim();
+            if (barcode && variantIndex !== null) {
+              updateVariant(variantIndex, "barcode", barcode);
+              setCameraVariantIndex(null);
+              return;
+            }
+          } catch {
+            setCameraError("Could not read a barcode. Keep it centered and try again.");
+          }
+          if (active) timer = setTimeout(() => void detect(), 180);
+        };
+        void detect();
+      } catch (error) {
+        setCameraError(error instanceof Error ? error.message : "Could not access the camera.");
+      }
+    }
+
+    setCameraError("");
+    void startCamera();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+      stream?.getTracks().forEach((track) => track.stop());
+      if (cameraVideoRef.current) cameraVideoRef.current.srcObject = null;
+    };
+  }, [cameraVariantIndex, catalog?.barcodeScanningEnabled]);
+
+  async function uploadProductImages(files: FileList | null) {
+    if (!files?.length) return;
+    if (imageUrls.length + files.length > 10) {
+      setFormError("You can add up to 10 product images.");
+      return;
+    }
+    setUploadingImages(true);
+    setFormError("");
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        const form = new FormData();
+        form.set("storeId", storeId);
+        form.set("file", file);
+        const response = await fetch("/api/saas/upload", { method: "POST", body: form });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not upload a product image.");
+        if (typeof result.url !== "string") throw new Error("The image upload returned an invalid URL.");
+        uploadedUrls.push(result.url);
+      }
+      setImageUrls((current) => [...current, ...uploadedUrls]);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Could not upload product images.");
+    } finally {
+      setUploadingImages(false);
+    }
+  }
+
   async function createProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -262,12 +434,13 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       const payloadVariants = variants.map((variant) => ({
         sku: variant.sku,
         barcode: variant.barcode,
-        options: parseOptions(variant.options),
+        options: {},
         price: Number(variant.price),
         cost: Number(variant.cost),
         quantity: Number(variant.quantity),
-        locationId: Number(variant.locationId),
+        locationId: Number(defaultLocation?.id),
       }));
+      if (!defaultLocation) throw new Error("Add an inventory location to this store before adding products.");
       const response = await fetch("/api/saas/catalog", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -276,6 +449,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
           name,
           brand,
           categoryName: productCategory.trim(),
+          imageUrls,
           variants: payloadVariants,
           categoryData,
         }),
@@ -286,7 +460,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       setName("");
       setBrand("");
       setProductCategory("");
-      setShowBarcode(false);
+      setImageUrls([]);
       setVariants([freshVariant(catalog?.locations[0]?.id.toString() ?? "")]);
       setCategoryData({ prescriptionRequired: false });
       setFormOpen(false);
@@ -342,20 +516,9 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
             : "Manage category-specific product details, variants, and stock by location."}</p>
         </div>
         <div className="saas-catalog-actions">
-          {user.stores.length > 1 && (
-            <label>
-              Store
-              <select value={storeId} onChange={(event) => {
-                setStoreId(event.target.value);
-                setSelectedStoreId(Number(event.target.value));
-                setCatalog(null);
-                setLoading(true);
-                setSelectedProductId("");
-                setReceiving(null);
-              }}>
-                {user.stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
-              </select>
-            </label>
+          {selectedStore && user.stores.length > 1 && <span className="muted">Current store: {selectedStore.name}</span>}
+          {selectedStore?.permissions.includes("catalog.read") && (
+            <Link className="button" href="/app/labels">Bulk labels</Link>
           )}
           {selectedStore?.permissions.includes("catalog.manage") && selectedStore.permissions.includes("inventory.manage") && (
             <button className="button primary" onClick={() => {
@@ -443,6 +606,14 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                         <h3>{selectedProduct.name}</h3>
                         {selectedProduct.category_name && <span className="saas-category-detail">Category: {selectedProduct.category_name}</span>}
                         {selectedProduct.brand && <span>{selectedProduct.brand}</span>}
+                        {selectedProduct.images.length > 0 && (
+                          <div className="saas-product-gallery">
+                            {selectedProduct.images.map((image, index) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img key={`${image}-${index}`} src={image} alt={`${selectedProduct.name} ${index + 1}`} />
+                            ))}
+                          </div>
+                        )}
                         {selectedProduct.description && <p>{selectedProduct.description}</p>}
                         {Object.entries(selectedProduct.category_details)
                           .filter(([, value]) => value !== null && value !== "" && value !== false)
@@ -454,6 +625,9 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                       </div>
                       <span className="saas-product-count">{selectedProduct.variants.length} {selectedProduct.variants.length === 1 ? "variant" : "variants"}</span>
                     </header>
+                    {catalog.barcodeScanningEnabled && (
+                      <button className="button" type="button" onClick={() => prepareLabels(selectedProduct)}>Print labels</button>
+                    )}
                     <div className="saas-product-detail-meta">
                       <span>Status <strong>{selectedProduct.status}</strong></span>
                       <span>Total stock <strong>{selectedProduct.variants.reduce((total, variant) => total + Number(variant.stock_quantity), 0)}</strong></span>
@@ -520,44 +694,124 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                 <label>Item name<input required maxLength={255} value={name} onChange={(event) => setName(event.target.value)} /></label>
                 <label>Category<input required list="product-category-choices" maxLength={120} value={productCategory} onChange={(event) => setProductCategory(event.target.value)} placeholder="Select or type a category" /></label>
                 <datalist id="product-category-choices">{catalog.productCategories.map((choice) => <option key={choice} value={choice} />)}</datalist>
-                <label>Brand<input maxLength={160} value={brand} onChange={(event) => setBrand(event.target.value)} /></label>
+                <label>Brand<input list="product-brand-choices" maxLength={160} value={brand} onChange={(event) => setBrand(event.target.value)} placeholder="Select or type a brand" /></label>
+                <datalist id="product-brand-choices">{catalog.brandOptions.map((choice) => <option key={choice} value={choice} />)}</datalist>
               </div>
-              <div className="saas-section-heading">
-                <div><strong>Variants</strong><small>Add only if this item has options such as size or color.</small></div>
-                <button className="button" type="button" disabled={variants.length >= 100} onClick={() => setVariants((current) => [...current, freshVariant(catalog.locations[0]?.id.toString() ?? "")])}>Add variant</button>
-              </div>
+              <label className="saas-image-upload">
+                Product images (up to 10)
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                  multiple
+                  disabled={uploadingImages || imageUrls.length >= 10}
+                  onChange={(event) => {
+                    void uploadProductImages(event.target.files);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              {uploadingImages && <p role="status">Uploading product images…</p>}
+              {!!imageUrls.length && (
+                <div className="saas-image-preview-list">
+                  {imageUrls.map((url, index) => (
+                    <div key={`${url}-${index}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={url} alt={`${name || "Product"} image ${index + 1}`} />
+                      <button type="button" aria-label={`Remove image ${index + 1}`} onClick={() => setImageUrls((current) => current.filter((_, imageIndex) => imageIndex !== index))}>×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
               {variants.map((variant, index) => (
                 <fieldset className="saas-variant-form" key={index}>
-                  <legend>Price & stock</legend>
+                  <legend>Product details</legend>
                   <div className="form-grid">
-                    <label>Variant options<input maxLength={300} placeholder="Color=Blue, Size=Medium" value={variant.options} onChange={(event) => updateVariant(index, "options", event.target.value)} /></label>
+                    <label>SKU<input maxLength={128} value={variant.sku} onChange={(event) => updateVariant(index, "sku", event.target.value)} placeholder="Leave blank to generate automatically" /></label>
                     <label>Unit cost ({catalog.store.default_currency})<input required min="0" step="0.0001" type="number" value={variant.cost} onChange={(event) => updateVariant(index, "cost", event.target.value)} /></label>
-                    <label>Selling price ({catalog.store.default_currency})<input required min="0" step="0.0001" type="number" value={variant.price} onChange={(event) => updateVariant(index, "price", event.target.value)} /></label>
+                    <label>Sale price ({catalog.store.default_currency})<input required min="0" step="0.0001" type="number" value={variant.price} onChange={(event) => updateVariant(index, "price", event.target.value)} /></label>
                     <label>Starting quantity<input required min="0" max="1000000" step="1" type="number" value={variant.quantity} onChange={(event) => updateVariant(index, "quantity", event.target.value)} /></label>
-                    <label>Location<select required value={variant.locationId} onChange={(event) => updateVariant(index, "locationId", event.target.value)}>
-                      <option value="">Choose location</option>
-                      {catalog.locations.map((location) => <option key={location.id} value={location.id}>{location.name}{location.city ? ` · ${location.city}` : ""}</option>)}
-                    </select></label>
                   </div>
+                  {defaultLocation && <p className="saas-auto-location">Stock location: <strong>{defaultLocation.name}{defaultLocation.city ? ` · ${defaultLocation.city}` : ""}</strong> (default for {selectedStore?.name ?? catalog.store.name})</p>}
+                  {!defaultLocation && <p className="form-error">Add an inventory location to this store before adding products.</p>}
                   {catalog.barcodeScanningEnabled && (
                     <div className="saas-optional-field">
-                      <label className="saas-checkbox"><input type="checkbox" checked={showBarcode} onChange={(event) => {
-                        setShowBarcode(event.target.checked);
-                        if (!event.target.checked) updateVariant(index, "barcode", "");
-                      }} /> Add barcode</label>
-                      {showBarcode && <label>Barcode<input maxLength={128} value={variant.barcode} onChange={(event) => updateVariant(index, "barcode", event.target.value)} /></label>}
+                      <label>Barcode<input maxLength={128} autoComplete="off" value={variant.barcode} onChange={(event) => updateVariant(index, "barcode", event.target.value)} /></label>
+                      <button type="button" className="button" onClick={() => {
+                        setCameraError("");
+                        setCameraVariantIndex(index);
+                      }}>Scan with camera</button>
+                      {cameraVariantIndex === index && (
+                        <div className="saas-product-camera">
+                          <button type="button" className="button" onClick={() => setCameraVariantIndex(null)}>Close camera</button>
+                          {cameraError && <p className="notice error" role="alert">{cameraError}</p>}
+                          <video ref={cameraVideoRef} muted playsInline />
+                        </div>
+                      )}
                     </div>
                   )}
-                  {variants.length > 1 && <button type="button" className="text-button" onClick={() => setVariants((current) => current.filter((_, variantIndex) => variantIndex !== index))}>Remove variant</button>}
                 </fieldset>
               ))}
               <div className="modal-actions">
                 <button className="button" type="button" disabled={busy} onClick={() => setFormOpen(false)}>Cancel</button>
-                <button className="button primary" disabled={busy}>{busy ? "Saving…" : "Save product"}</button>
+                <button className="button primary" disabled={busy || uploadingImages}>{busy ? "Saving…" : "Save product"}</button>
               </div>
             </form>
           </section>
         </div>
+      )}
+      {labelProduct && (
+        <div className="modal-backdrop no-print" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setLabelProduct(null);
+        }}>
+          <section className="modal-card saas-label-modal" role="dialog" aria-modal="true" aria-labelledby="saas-label-title">
+            <header><h2 id="saas-label-title">Print product labels</h2><button className="icon-button" onClick={() => setLabelProduct(null)} aria-label="Close">×</button></header>
+            <p>Each label includes a scannable barcode and the variant’s price.</p>
+            {labelError && <div className="notice error" role="alert">{labelError}</div>}
+            {labelProduct.variants.map((variant) => (
+              <label className="saas-label-quantity" key={variant.variant_id}>
+                <span><strong>{labelProduct.name}</strong><small>{Object.entries(variant.options).map(([key, value]) => `${key}: ${value}`).join(" · ") || variant.sku || "Default variant"}</small></span>
+                <input
+                  aria-label={`Labels for ${labelProduct.name}`}
+                  type="number"
+                  min="0"
+                  max="500"
+                  value={labelQuantities[variant.variant_id] ?? 0}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (Number.isSafeInteger(value) && value >= 0 && value <= 500) {
+                      setLabelQuantities((current) => ({ ...current, [variant.variant_id]: value }));
+                    }
+                  }}
+                />
+              </label>
+            ))}
+            <div className="modal-actions">
+              <button className="button" type="button" onClick={() => setLabelProduct(null)}>Cancel</button>
+              <button className="button primary" type="button" onClick={printProductLabels}>Print labels</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {printLabels.length > 0 && (
+        <section className="saas-print-labels" aria-label="Product labels">
+          {printLabels.map((label) => (
+            <article className="saas-print-label" key={label.key}>
+              <strong>{label.name}</strong>
+              {label.variant && <span>{label.variant}</span>}
+              <svg ref={(element) => {
+                if (element) JsBarcode(element, label.code, {
+                  format: "CODE128",
+                  displayValue: true,
+                  fontSize: 11,
+                  height: 48,
+                  margin: 3,
+                  width: 1.5,
+                });
+              }} />
+              <b>{label.currency} {Number(label.price).toFixed(2)}</b>
+            </article>
+          ))}
+        </section>
       )}
     </div>
   );

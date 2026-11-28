@@ -83,14 +83,14 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
         setMessage(result.message);
         if (result.verificationRequired === false) {
           setShowResend(false);
-          router.replace(result.isPlatformAdmin ? "/platform-admin" : "/saas");
+          router.replace(result.isPlatformAdmin ? "/platform-admin" : "/app");
           router.refresh();
         } else {
           setShowResend(true);
         }
         return;
       }
-      router.replace(result.isPlatformAdmin ? "/platform-admin" : "/saas");
+      router.replace(result.isPlatformAdmin ? "/platform-admin" : "/app");
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Request failed.");
@@ -159,7 +159,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
           <div className="stack">
             <Link
               className="button primary full"
-              href={isPlatformAdmin ? "/platform-admin" : "/saas"}
+              href={isPlatformAdmin ? "/platform-admin" : "/app"}
             >
               {isPlatformAdmin ? "Open super admin dashboard" : "Open business workspace"}
             </Link>
@@ -170,7 +170,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
             <button className="button full" type="button" disabled={busy || !values.email} onClick={() => void resendVerification()}>
               {busy ? "Please wait…" : "Resend verification email"}
             </button>
-            <Link className="button primary full" href="/saas/login">Continue to sign in</Link>
+            <Link className="button primary full" href="/login">Continue to sign in</Link>
           </div>
         )}
         {!accountCreated && <form className="stack" onSubmit={submit}>
@@ -213,11 +213,10 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
         </form>}
         {!accountCreated && <div className="auth-links">
           {mode === "register" ? (
-            <Link href="/saas/login">Already have an account? Sign in</Link>
+            <Link href="/login">Already have an account? Sign in</Link>
           ) : (
-            <Link href="/saas/register">Create a business account</Link>
+            <Link href="/register">Create a business account</Link>
           )}
-          <Link href="/login">Inventory app sign in</Link>
         </div>}
       </section>
     </main>

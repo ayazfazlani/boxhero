@@ -1,20 +1,17 @@
-import { get, all, run, transaction } from '@/lib/db';
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: [],
+  serverExternalPackages: ["cloudinary"],
   async redirects() {
     return [
-      {
-        source: "/login",
-        destination: "/saas/login",
-        permanent: false,
-      },
-      {
-        source: "/register",
-        destination: "/saas/register",
-        permanent: false,
-      },
+      // Legacy /saas public URLs → professional paths
+      { source: "/saas/login", destination: "/login", permanent: true },
+      { source: "/saas/register", destination: "/register", permanent: true },
+      { source: "/saas/verify", destination: "/verify", permanent: true },
+      { source: "/saas/super-admin", destination: "/platform-admin", permanent: true },
+      // Legacy workspace under /saas → /app
+      { source: "/saas", destination: "/app", permanent: true },
+      { source: "/saas/:path*", destination: "/app/:path*", permanent: true },
     ];
   },
 };

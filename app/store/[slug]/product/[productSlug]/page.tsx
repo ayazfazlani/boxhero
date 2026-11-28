@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { saasQuery, saasTransaction } from "@/lib/saas-db";
+import { getSiteUrl } from "@/lib/site-url";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
 import { IconPackage, IconPin, IconWhatsApp, IconCheck, IconShoppingBag } from "@/components/icons/PublicIcons";
@@ -50,6 +51,7 @@ interface ProductData {
   category_name: string | null;
   public_slug: string;
   featured_image_url: string | null;
+  images: string[];
   seo_title: string | null;
   seo_description: string | null;
   variants: VariantData[];
@@ -101,9 +103,21 @@ async function getProductData(storeSlug: string, productSlug: string) {
     );
 
     const isNumericId = /^\d+$/.test(productSlug);
+    const imageTable = await saasQuery<{ available: boolean }>(
+      "SELECT to_regclass('public.product_images') IS NOT NULL AS available"
+    );
+    const productImagesSelect = imageTable.rows[0].available
+      ? `COALESCE((
+           SELECT jsonb_agg(pi.image_url ORDER BY pi.sort_order, pi.id)
+           FROM product_images pi
+           WHERE pi.organization_id = p.organization_id
+             AND pi.store_id = p.store_id AND pi.product_id = p.id
+         ), '[]'::jsonb) AS images`
+      : "CASE WHEN p.featured_image_url IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(p.featured_image_url) END AS images";
     const prodRes = await saasQuery<any>(
       `SELECT p.id, p.name, COALESCE(p.public_description, p.description) AS description,
               p.brand, p.category_name, p.public_slug, p.featured_image_url,
+              ${productImagesSelect},
               p.seo_title, p.seo_description,
               v.id AS variant_id, v.sku, v.options, v.price, v.cost, v.currency,
               COALESCE((
@@ -152,6 +166,9 @@ async function getProductData(storeSlug: string, productSlug: string) {
       category_name: firstRow.category_name,
       public_slug: firstRow.public_slug,
       featured_image_url: firstRow.featured_image_url,
+      images: Array.isArray(firstRow.images)
+        ? firstRow.images.filter((image: unknown): image is string => typeof image === "string")
+        : firstRow.featured_image_url ? [firstRow.featured_image_url] : [],
       seo_title: firstRow.seo_title,
       seo_description: firstRow.seo_description,
       variants,
@@ -231,7 +248,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   const inStock = totalQuantity > 0;
   const isLowStock = totalQuantity > 0 && totalQuantity <= 5;
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://stockify.dev";
+  const appUrl = getSiteUrl();
   const productUrl = `${appUrl}/store/${store.storefront_slug}/product/${product.public_slug}`;
 
   // WhatsApp prefilled message
@@ -307,6 +324,14 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                 <IconPackage size={64} style={{ color: "#cbd5e1" }} />
               )}
             </div>
+            {product.images.length > 1 && (
+              <div className="public-product-image-gallery">
+                {product.images.map((image, index) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={`${image}-${index}`} src={image} alt={`${product.name} ${index + 1}`} />
+                ))}
+              </div>
+            )}
             {product.brand && (
               <p style={{ marginTop: "16px", fontSize: "13px", color: "#64748b" }}>
                 Brand: <strong style={{ color: "#0f172a" }}>{product.brand}</strong>

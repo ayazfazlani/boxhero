@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
 import { saasQuery } from "@/lib/saas-db";
+import { getSiteUrl } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://stockify.dev";
+  const baseUrl = getSiteUrl();
 
   // Static marketing routes
   const staticRoutes: MetadataRoute.Sitemap = [

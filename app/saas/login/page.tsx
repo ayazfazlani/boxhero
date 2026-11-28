@@ -1,5 +1,5 @@
-import { SaasAuthForm } from "@/components/SaasAuthForm";
+import { redirect } from "next/navigation";
 
-export default function SaasLoginPage() {
-  return <SaasAuthForm mode="login" />;
+export default function LegacySaasLoginPage() {
+  redirect("/login");
 }

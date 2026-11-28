@@ -6,31 +6,53 @@ import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
 import { availableLocales, publicTranslations, type LocaleCode } from "@/lib/locales";
 import {
-  IconPOS,
-  IconStore,
   IconCart,
-  IconShoppingBag,
-  IconBarcode,
-  IconReceipt,
-  IconSearch,
-  IconPin,
   IconCheck,
   IconEye,
   IconWhatsApp,
   IconLightning,
-  IconPackage,
-  IconTruck,
   IconBuilding,
   IconChart,
   IconUsers,
-  IconGlobe,
   IconSmartphone,
-  IconSparkles,
   IconShirt,
   IconLaptop,
   IconPill,
   IconCoffee,
 } from "@/components/icons/PublicIcons";
+
+function HeroScreenshotSlot({
+  src,
+  alt,
+  label,
+  className,
+}: {
+  src: string;
+  alt: string;
+  label: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div className={className}>
+      {!failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt={alt}
+          className="public-hero-shot-image"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div className="public-hero-shot-placeholder" role="img" aria-label={alt}>
+          <strong>{label}</strong>
+          <span>Drop screenshot at {src}</span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export interface FeaturedStore {
   id: number;
@@ -64,30 +86,7 @@ export function PublicLandingPage({
   const [currentLocale, setCurrentLocale] = useState<LocaleCode>("en");
   const [pricingCycle, setPricingCycle] = useState<"monthly" | "yearly">("monthly");
   const [openFaq, setOpenFaq] = useState<number | null>(null);
-  const [mockupTab, setMockupTab] = useState<"pos" | "storefront">("pos");
   const [activeIndustry, setActiveIndustry] = useState<string>("general");
-  const [demoQtys, setDemoQtys] = useState<[number, number, number]>([1, 1, 1]);
-  const [demoDiscountPct, setDemoDiscountPct] = useState<number>(0);
-  const [demoPaid, setDemoPaid] = useState(false);
-
-  const demoCatalog = [
-    { name: "Cotton Crewneck T-Shirt", sku: "SKU: 12323111 · Size: L · Black", price: 2500 },
-    { name: "Slim Fit Denim Jeans", sku: "SKU: 123232 · Waist: 32 · Blue", price: 3800 },
-    { name: "Lattafa Body Spray 200ml", sku: "SKU: 1701650 · Fragrance EDP", price: 1650 },
-  ] as const;
-  const demoSubtotal = demoCatalog.reduce((sum, item, idx) => sum + item.price * demoQtys[idx], 0);
-  const demoDiscountAmt = Math.round((demoSubtotal * demoDiscountPct) / 100);
-  const demoTotal = Math.max(0, demoSubtotal - demoDiscountAmt);
-  const demoUnits = demoQtys.reduce((a, b) => a + b, 0);
-
-  const adjustDemoQty = (idx: 0 | 1 | 2, delta: number) => {
-    setDemoPaid(false);
-    setDemoQtys((prev) => {
-      const next: [number, number, number] = [...prev] as [number, number, number];
-      next[idx] = Math.max(0, Math.min(99, next[idx] + delta));
-      return next;
-    });
-  };
 
   const t = publicTranslations[currentLocale];
   const isRtl = availableLocales.find((l) => l.code === currentLocale)?.dir === "rtl";
@@ -143,7 +142,7 @@ export function PublicLandingPage({
               {t.hero.subhead}
             </p>
             <div className="public-hero-actions">
-              <Link href="/saas/register" className="public-btn-primary public-btn-lg">
+              <Link href="/register" className="public-btn-primary public-btn-lg">
                 {t.hero.ctaPrimary}
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <polyline points="9 18 15 12 9 6" />
@@ -158,240 +157,31 @@ export function PublicLandingPage({
             </p>
           </div>
 
-          {/* Interactive POS & Storefront Mockup Preview */}
-          {/* Interactive POS & Storefront Mockup Preview */}
-          <div className="public-hero-mockup-wrapper">
-            <div className="public-mockup-card">
-              <div className="public-mockup-header">
-                <div className="public-mockup-dots">
+          <div className="public-hero-product" aria-label="Product screenshots">
+            <div className="public-hero-desktop-frame">
+              <div className="public-hero-desktop-chrome">
+                <div className="public-hero-desktop-dots" aria-hidden="true">
                   <span className="dot red" />
                   <span className="dot yellow" />
                   <span className="dot green" />
                 </div>
-                <div className="public-mockup-tabs">
-                  <button
-                    type="button"
-                    className={`public-mockup-tab ${mockupTab === "pos" ? "active" : ""}`}
-                    onClick={() => setMockupTab("pos")}
-                  >
-                    <IconPOS size={13} /> POS Register
-                  </button>
-                  <button
-                    type="button"
-                    className={`public-mockup-tab ${mockupTab === "storefront" ? "active" : ""}`}
-                    onClick={() => setMockupTab("storefront")}
-                  >
-                    <IconStore size={13} /> Live Storefront
-                  </button>
-                </div>
-                <div className="public-mockup-status">
-                  <span className="mockup-online-dot" /> Online
-                </div>
+                <div className="public-hero-desktop-url">app.posforshops.com</div>
               </div>
+              <HeroScreenshotSlot
+                src="/images/hero-desktop.png"
+                alt="POS for Shops desktop inventory workspace"
+                label="PC screenshot"
+                className="public-hero-desktop-screen"
+              />
+            </div>
 
-              {mockupTab === "pos" ? (
-                <div className="public-mockup-body">
-                  {demoPaid ? (
-                    <div className="public-mockup-receipt">
-                      <div className="public-mockup-receipt-head">
-                        <span className="public-tag-green"><IconCheck size={12} /> Sale Recorded</span>
-                        <strong>Invoice #POS-8492</strong>
-                        <small>J Mart · Register 01 · Cash</small>
-                      </div>
-                      <div className="public-mockup-receipt-lines">
-                        {demoCatalog.map((item, idx) => demoQtys[idx] > 0 && (
-                          <div className="summary-row" key={item.name}>
-                            <span>{demoQtys[idx]}× {item.name}</span>
-                            <span>Rs. {(item.price * demoQtys[idx]).toLocaleString()}</span>
-                          </div>
-                        ))}
-                        {demoDiscountAmt > 0 && (
-                          <div className="summary-row">
-                            <span>Discount ({demoDiscountPct}%)</span>
-                            <span>−Rs. {demoDiscountAmt.toLocaleString()}</span>
-                          </div>
-                        )}
-                        <div className="public-mockup-total">
-                          <span>Paid (Cash)</span>
-                          <strong>Rs. {demoTotal.toLocaleString()}</strong>
-                        </div>
-                      </div>
-                      <div className="public-mockup-actions-grid">
-                        <button type="button" className="public-mockup-btn" onClick={() => setDemoPaid(false)}>
-                          Back to Register
-                        </button>
-                        <button
-                          type="button"
-                          className="public-mockup-btn-secondary"
-                          onClick={() => { setDemoQtys([1, 1, 1]); setDemoDiscountPct(0); setDemoPaid(false); }}
-                        >
-                          New Sale
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                  <div className="public-mockup-pos">
-                    <div className="public-mockup-pos-head">
-                      <div>
-                        <strong>Quick POS Register</strong>
-                        <small className="muted">Order #POS-8492 · Click +/− to test live</small>
-                      </div>
-                      <span className="public-tag-green">
-                        <IconBarcode size={12} /> Barcode Active
-                      </span>
-                    </div>
-
-                    <div className="public-mockup-search-sim">
-                      <IconSearch size={14} />
-                      <span>Scan barcode with USB scanner or enter name (F2)…</span>
-                      <kbd className="mockup-kbd">ENTER</kbd>
-                    </div>
-
-                    <div className="public-mockup-pos-items">
-                      {demoCatalog.map((item, idx) => {
-                        const IconComp = idx === 0 ? IconShirt : idx === 1 ? IconPackage : IconSparkles;
-                        return (
-                          <div className="public-mockup-item" key={item.name}>
-                            <div className="item-icon-box">
-                              <IconComp size={18} />
-                            </div>
-                            <div className="item-details">
-                              <strong className="item-name">{item.name}</strong>
-                              <span className="item-sub">{item.sku}</span>
-                            </div>
-                            <div className="item-pricing">
-                              <strong className="item-price">Rs. {(item.price * demoQtys[idx]).toLocaleString()}</strong>
-                              <div className="mockup-qty-stepper">
-                                <button type="button" aria-label={`Decrease ${item.name}`} onClick={() => adjustDemoQty(idx as 0 | 1 | 2, -1)}>−</button>
-                                <span>{demoQtys[idx]}</span>
-                                <button type="button" aria-label={`Increase ${item.name}`} onClick={() => adjustDemoQty(idx as 0 | 1 | 2, 1)}>+</button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="public-mockup-summary">
-                      <div className="summary-row">
-                        <span>Subtotal ({demoUnits} {demoUnits === 1 ? "unit" : "units"})</span>
-                        <span>Rs. {demoSubtotal.toLocaleString()}</span>
-                      </div>
-                      <div className="summary-row">
-                        <span>
-                          Discount{" "}
-                          <button
-                            type="button"
-                            className="mockup-discount-chip"
-                            onClick={() => setDemoDiscountPct((d) => (d === 0 ? 10 : 0))}
-                          >
-                            {demoDiscountPct === 0 ? "+ Apply 10%" : "10% OFF ×"}
-                          </button>
-                        </span>
-                        <span className="text-green">{demoDiscountAmt > 0 ? `−Rs. ${demoDiscountAmt.toLocaleString()}` : "Rs. 0"}</span>
-                      </div>
-                      <div className="public-mockup-total">
-                        <span>Grand Total</span>
-                        <strong>Rs. {demoTotal.toLocaleString()}</strong>
-                      </div>
-                    </div>
-
-                    <div className="public-mockup-actions-grid">
-                      <button
-                        type="button"
-                        className="public-mockup-btn"
-                        disabled={demoUnits === 0}
-                        onClick={() => setDemoPaid(true)}
-                      >
-                        <IconLightning size={15} /> Complete Sale
-                      </button>
-                      <button
-                        type="button"
-                        className="public-mockup-btn-secondary"
-                        disabled={demoUnits === 0}
-                        onClick={() => setDemoPaid(true)}
-                      >
-                        <IconReceipt size={15} /> Preview Bill
-                      </button>
-                    </div>
-                  </div>
-                  )}
-                </div>
-              ) : (
-                <div className="public-mockup-body">
-                  <div className="public-mockup-storefront">
-                    <div className="public-mockup-store-head">
-                      <div className="store-avatar">J</div>
-                      <div className="store-head-info">
-                        <div className="store-title-badge">
-                          <strong>J Mart Official Store</strong>
-                          <span className="storefront-status-badge">
-                            <IconCheck size={11} /> Verified
-                          </span>
-                        </div>
-                        <small className="muted">Multan Branch · /store/j-mart-official</small>
-                      </div>
-                    </div>
-
-                    <div className="public-mockup-store-banner">
-                      <span>Summer Mega Sale · 20% OFF Everything</span>
-                    </div>
-
-                    <div className="public-mockup-store-cards">
-                      <div className="public-mini-product">
-                        <div className="mini-prod-img">
-                          <IconShirt size={18} />
-                        </div>
-                        <div className="mini-prod-info">
-                          <strong>Polo Shirt Casual</strong>
-                          <span>Rs. 1,800</span>
-                        </div>
-                        <button type="button" className="mini-whatsapp-btn">
-                          <IconWhatsApp size={13} /> WhatsApp
-                        </button>
-                      </div>
-
-                      <div className="public-mini-product">
-                        <div className="mini-prod-img">
-                          <IconPackage size={18} />
-                        </div>
-                        <div className="mini-prod-info">
-                          <strong>Gents Slip-on Crocs</strong>
-                          <span>Rs. 2,200</span>
-                        </div>
-                        <button type="button" className="mini-whatsapp-btn">
-                          <IconWhatsApp size={13} /> WhatsApp
-                        </button>
-                      </div>
-
-                      <div className="public-mini-product">
-                        <div className="mini-prod-img">
-                          <IconShoppingBag size={18} />
-                        </div>
-                        <div className="mini-prod-info">
-                          <strong>Embroidered Baseball Cap</strong>
-                          <span>Rs. 850</span>
-                        </div>
-                        <button type="button" className="mini-whatsapp-btn">
-                          <IconWhatsApp size={13} /> WhatsApp
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="public-mockup-store-checkout-box">
-                      <div className="store-cart-peek">
-                        <span>Cart: 1 item (Rs. 1,800)</span>
-                        <span className="store-delivery-note">
-                          <IconTruck size={13} /> Same Day Delivery
-                        </span>
-                      </div>
-                      <Link href="/stores" className="public-mockup-btn">
-                        View Customer Storefront →
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              )}
+            <div className="public-hero-iphone">
+              <HeroScreenshotSlot
+                src="/images/hero-mobile.png"
+                alt="POS for Shops mobile inventory view"
+                label="Mobile screenshot"
+                className="public-hero-iphone-screen"
+              />
             </div>
           </div>
         </div>
@@ -694,7 +484,7 @@ export function PublicLandingPage({
                 <li><IconCheck size={16} /> Direct WhatsApp ordering</li>
                 <li><IconCheck size={16} /> Basic sales analytics</li>
               </ul>
-              <Link href="/saas/register" className="public-btn-secondary full-width">
+              <Link href="/register" className="public-btn-secondary full-width">
                 {t.pricingSection.getStarted} Free
               </Link>
             </div>
@@ -720,7 +510,7 @@ export function PublicLandingPage({
                 <li><IconCheck size={16} /> Profit & loss gross margin reports</li>
                 <li><IconCheck size={16} /> Priority support</li>
               </ul>
-              <Link href="/saas/register" className="public-btn-primary full-width">
+              <Link href="/register" className="public-btn-primary full-width">
                 {t.pricingSection.getStarted} Growth
               </Link>
             </div>
@@ -744,7 +534,7 @@ export function PublicLandingPage({
                 <li><IconCheck size={16} /> API integrations & bulk import/export</li>
                 <li><IconCheck size={16} /> Dedicated account manager</li>
               </ul>
-              <Link href="/saas/register" className="public-btn-secondary full-width">
+              <Link href="/register" className="public-btn-secondary full-width">
                 {t.pricingSection.getStarted} Business
               </Link>
             </div>
@@ -832,7 +622,7 @@ export function PublicLandingPage({
             <h2>Ready to transform your retail and inventory operations?</h2>
             <p>Join growing shops using POS for Shops to speed up checkouts, eliminate stock errors, and sell online.</p>
             <div className="public-cta-banner-actions">
-              <Link href="/saas/register" className="public-btn-primary public-btn-lg">
+              <Link href="/register" className="public-btn-primary public-btn-lg">
                 Create Your Free Account Now
               </Link>
               <Link href="/stores" className="public-btn-ghost public-btn-lg">

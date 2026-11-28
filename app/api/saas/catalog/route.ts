@@ -74,13 +74,25 @@ export async function GET(request: Request) {
         [user.organization.id, storeId]
       );
       if (!store.rowCount) return null;
+      const imageTable = await saasQuery<{ available: boolean }>(
+        "SELECT to_regclass('public.product_images') IS NOT NULL AS available"
+      );
+      const productImagesSelect = imageTable.rows[0].available
+        ? `COALESCE((
+             SELECT jsonb_agg(pi.image_url ORDER BY pi.sort_order, pi.id)
+             FROM product_images pi
+             WHERE pi.organization_id = p.organization_id
+               AND pi.store_id = p.store_id AND pi.product_id = p.id
+           ), '[]'::jsonb) AS product_images`
+        : "'[]'::jsonb AS product_images";
 
-      const [products, locations, limits, barcodePlan, productCategories] = await Promise.all([
+      const [products, locations, limits, barcodePlan, productCategories, brandOptions] = await Promise.all([
         saasQuery(
           `SELECT p.id AS product_id, p.name, p.description, p.brand,
                   p.category_name, p.status, p.public_published,
                   p.public_slug, p.public_description, p.seo_title,
                   p.seo_description, p.featured_image_url,
+                  ${productImagesSelect},
                   p.created_at, v.id AS variant_id, v.sku,
                   CASE WHEN EXISTS (
                     SELECT 1 FROM subscriptions s
@@ -187,6 +199,12 @@ export async function GET(request: Request) {
            ORDER BY name`,
           [user.organization.id, storeId]
         ),
+        saasQuery<{ brand: string }>(
+          `SELECT DISTINCT brand FROM products
+           WHERE organization_id = $1 AND store_id = $2 AND brand IS NOT NULL
+           ORDER BY brand`,
+          [user.organization.id, storeId]
+        ),
       ]);
 
       return {
@@ -194,6 +212,7 @@ export async function GET(request: Request) {
         products: products.rows,
         locations: locations.rows,
         productCategories: productCategories.rows.map((row) => row.name),
+        brandOptions: brandOptions.rows.map((row) => row.brand),
         barcodeScanningEnabled: barcodePlan.rows[0]?.enabled === true,
         productLimit: limits.rows[0]
           ? limits.rows[0].enabled
@@ -325,6 +344,13 @@ export async function POST(request: Request) {
       ? value.seoDescription.trim().slice(0, 160) : null;
     const featuredImageUrl = typeof value.featuredImageUrl === "string"
       ? value.featuredImageUrl.trim().slice(0, 1000) : null;
+    const rawImageUrls = Array.isArray(value.imageUrls) ? value.imageUrls : [];
+    if (rawImageUrls.length > 10 || rawImageUrls.some((image) =>
+      typeof image !== "string" || image.length > 1000 || !image.startsWith("https://")
+    )) {
+      return fail(400, "Add up to 10 valid HTTPS product image URLs.");
+    }
+    const imageUrls = rawImageUrls as string[];
     const productCategoryName = typeof value.categoryName === "string"
       ? value.categoryName.trim() : "";
     const description =
@@ -352,6 +378,17 @@ export async function POST(request: Request) {
       rawVariants.length > 100
     ) {
       return fail(400, "Enter an item name, category, a product URL when publishing, and between 1 and 100 valid variants.");
+    }
+
+    if (imageUrls.length) {
+      const imageTable = await withSaasTenant(user.organization.id, user.id, () =>
+        saasQuery<{ available: boolean }>(
+          "SELECT to_regclass('public.product_images') IS NOT NULL AS available"
+        )
+      );
+      if (!imageTable.rows[0]?.available) {
+        return fail(503, "Product image storage is not ready. Apply database migration 0011, then upload images again.");
+      }
     }
 
     const variants: Array<{
@@ -598,10 +635,18 @@ export async function POST(request: Request) {
                 publicDescription,
                 seoTitle,
                 seoDescription,
-                featuredImageUrl,
+                imageUrls[0] ?? featuredImageUrl,
               ]
             );
             const productId = Number(product.rows[0].id);
+            for (const [sortOrder, imageUrl] of imageUrls.entries()) {
+              await saasQuery(
+                `INSERT INTO product_images(
+                   organization_id, store_id, product_id, image_url, sort_order
+                 ) VALUES ($1, $2, $3, $4, $5)`,
+                [user.organization.id, storeId, productId, imageUrl, sortOrder]
+              );
+            }
             await saasQuery(
               `INSERT INTO product_categories(organization_id, store_id, name)
                VALUES ($1, $2, $3)
@@ -628,9 +673,17 @@ export async function POST(request: Request) {
                 ]
               );
               const variantId = Number(insertedVariant.rows[0].id);
+              const generatedSku = variant.sku || `SKU-${variantId}`;
+              if (!variant.sku) {
+                await saasQuery(
+                  `UPDATE product_variants SET sku = $4
+                   WHERE organization_id = $1 AND store_id = $2 AND id = $3`,
+                  [user.organization.id, storeId, variantId, generatedSku]
+                );
+              }
               createdVariants.push({
                 id: variantId,
-                sku: variant.sku || null,
+                sku: generatedSku,
                 options: variant.options,
               });
               await saasQuery(

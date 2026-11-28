@@ -786,7 +786,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                         setCreateStoreForm({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency });
                         setFirstLocation(blankLocation());
                         window.localStorage.setItem("saas-selected-store", String(result.storeId));
-                        window.location.assign("/saas/stores");
+                        window.location.assign("/app/stores");
                       } catch (requestError) {
                         setError(requestError instanceof Error ? requestError.message : "Could not create store.");
                       } finally { setBusy(false); }
