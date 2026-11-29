@@ -166,10 +166,10 @@ export function PublicLandingPage({
                   <span className="dot yellow" />
                   <span className="dot green" />
                 </div>
-                <div className="public-hero-desktop-url">app.posforshops.com</div>
+                <div className="public-hero-desktop-url">posforshops.com</div>
               </div>
               <HeroScreenshotSlot
-                src="/images/hero-desktop.png"
+                src="/images/desktop-pos-and-inventory-management-software-and-app.png"
                 alt="POS for Shops desktop inventory workspace"
                 label="PC screenshot"
                 className="public-hero-desktop-screen"
@@ -178,7 +178,7 @@ export function PublicLandingPage({
 
             <div className="public-hero-iphone">
               <HeroScreenshotSlot
-                src="/images/hero-mobile.png"
+                src="/images/mobile-pos-and-inventory-management-software-and-app.png"
                 alt="POS for Shops mobile inventory view"
                 label="Mobile screenshot"
                 className="public-hero-iphone-screen"
