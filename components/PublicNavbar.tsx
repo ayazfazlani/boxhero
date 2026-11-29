@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { availableLocales, publicTranslations, type LocaleCode } from "@/lib/locales";
+import { blogIndexPath } from "@/lib/blog-paths";
 import { LocaleFlag } from "@/components/icons/PublicIcons";
 
 export function PublicNavbar({
@@ -50,7 +51,7 @@ export function PublicNavbar({
           <Link href="/#features" className="public-nav-link">{t.features}</Link>
           <Link href="/stores" className="public-nav-link">{t.stores}</Link>
           <Link href="/pricing" className="public-nav-link">{t.pricing}</Link>
-          <Link href="/blog" className="public-nav-link">{t.blog}</Link>
+          <Link href={blogIndexPath(currentLocale)} className="public-nav-link">{t.blog}</Link>
         </nav>
 
         {/* Right Side Actions: Language Selector + Auth CTA */}
@@ -126,7 +127,7 @@ export function PublicNavbar({
             <Link href="/#features" onClick={() => setMobileMenuOpen(false)}>{t.features}</Link>
             <Link href="/stores" onClick={() => setMobileMenuOpen(false)}>{t.stores}</Link>
             <Link href="/pricing" onClick={() => setMobileMenuOpen(false)}>{t.pricing}</Link>
-            <Link href="/blog" onClick={() => setMobileMenuOpen(false)}>{t.blog}</Link>
+            <Link href={blogIndexPath(currentLocale)} onClick={() => setMobileMenuOpen(false)}>{t.blog}</Link>
             <div className="public-mobile-divider" />
             <Link href="/login" className="public-mobile-login" onClick={() => setMobileMenuOpen(false)}>{t.login}</Link>
             <Link href="/register" className="public-btn-primary" onClick={() => setMobileMenuOpen(false)}>{t.startFree}</Link>

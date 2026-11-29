@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { type LocaleCode, publicTranslations } from "@/lib/locales";
+import { blogIndexPath, blogPostPath } from "@/lib/blog-paths";
 import { IconLock, IconLightning, IconSmartphone } from "@/components/icons/PublicIcons";
 
 export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleCode }) {
@@ -70,10 +71,10 @@ export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleC
           <div className="public-footer-col">
             <h5>Resources & Guides</h5>
             <ul>
-              <li><Link href="/blog">Retail & POS Blog</Link></li>
-              <li><Link href="/blog/inventory-management-for-small-business-owners-2026">Inventory Management Guide</Link></li>
-              <li><Link href="/blog/mobile-pos-system-the-ultimate-guide-for-small-businesses-restaurants-and-more-2026">Mobile POS Playbook</Link></li>
-              <li><Link href="/blog/best-pos-system-for-small-business-how-to-choose-the-right-one-in-2026">Best POS Systems 2026</Link></li>
+              <li><Link href={blogIndexPath(currentLocale)}>Retail & POS Blog</Link></li>
+              <li><Link href={blogPostPath(currentLocale, "inventory-management-for-small-business-owners-2026")}>Inventory Management Guide</Link></li>
+              <li><Link href={blogPostPath(currentLocale, "mobile-pos-system-the-ultimate-guide-for-small-businesses-restaurants-and-more-2026")}>Mobile POS Playbook</Link></li>
+              <li><Link href={blogPostPath(currentLocale, "best-pos-system-for-small-business-how-to-choose-the-right-one-in-2026")}>Best POS Systems 2026</Link></li>
               <li><Link href="/stores">Public Stores Directory</Link></li>
               <li><Link href="/sitemap.xml">XML Sitemap</Link></li>
             </ul>

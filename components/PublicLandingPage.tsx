@@ -5,6 +5,7 @@ import { useState } from "react";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
 import { availableLocales, publicTranslations, type LocaleCode } from "@/lib/locales";
+import { blogIndexPath, blogPostPath } from "@/lib/blog-paths";
 import {
   IconCart,
   IconCheck,
@@ -562,11 +563,11 @@ export function PublicLandingPage({
                     </span>
                   </div>
                   <h3>
-                    <Link href={`/blog/${post.slug}`}>{post.title}</Link>
+                    <Link href={blogPostPath(post.locale, post.slug)}>{post.title}</Link>
                   </h3>
                   <p>{post.excerpt || post.title}</p>
                   <div className="blog-card-footer">
-                    <Link href={`/blog/${post.slug}`} className="blog-read-link">
+                    <Link href={blogPostPath(post.locale, post.slug)} className="blog-read-link">
                       {t.blogSection.readMore} →
                     </Link>
                   </div>
@@ -575,7 +576,7 @@ export function PublicLandingPage({
             </div>
 
             <div className="public-center-action">
-              <Link href="/blog" className="public-btn-secondary">
+              <Link href={blogIndexPath(currentLocale)} className="public-btn-secondary">
                 {t.blogSection.viewAll} →
               </Link>
             </div>

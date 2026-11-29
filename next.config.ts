@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
       // Legacy workspace under /saas → /app
       { source: "/saas", destination: "/app", permanent: true },
       { source: "/saas/:path*", destination: "/app/:path*", permanent: true },
+      // Preserve old marketing blog URLs as /{locale}/blog/...
+      { source: "/blog", destination: "/en/blog", permanent: true },
+      { source: "/blog/:slug", destination: "/en/blog/:slug", permanent: true },
     ];
   },
 };

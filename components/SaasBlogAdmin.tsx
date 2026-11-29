@@ -276,7 +276,7 @@ export function SaasBlogAdmin() {
               <h2>{form.id ? form.title || "Untitled" : "Create blog post"}</h2>
             </div>
             {form.id && (
-              <Link className="button" href={`/blog/${form.slug}`} target="_blank">
+              <Link className="button" href={`/${form.locale || "en"}/blog/${form.slug}`} target="_blank">
                 View public page
               </Link>
             )}
@@ -466,7 +466,7 @@ export function SaasBlogAdmin() {
               <input
                 value={form.canonical_url}
                 onChange={(event) => setForm((current) => ({ ...current, canonical_url: event.target.value }))}
-                placeholder="Leave blank to use the site URL + /blog/slug"
+                placeholder="Leave blank to use /{locale}/blog/slug"
               />
             </label>
 
