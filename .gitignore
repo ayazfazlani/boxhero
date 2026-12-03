@@ -1,9 +1,9 @@
 .next/
 node_modules/
-.env*
 !.env.example
 data/
 public/uploads/
 *.tsbuildinfo
 backu*
 ref/
+config.bat
