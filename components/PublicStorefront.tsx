@@ -886,7 +886,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
 
       {/* Footer */}
       <footer className="public-store-footer">
-        <p>© {new Date().getFullYear()} {store.name}. Powered by <Link href="/">Stockify Cloud POS</Link>.</p>
+        <p>© {new Date().getFullYear()} {store.name}. Powered by <Link href="/">POS for Shops</Link>.</p>
       </footer>
     </div>
   );

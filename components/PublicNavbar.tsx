@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { availableLocales, publicTranslations, type LocaleCode } from "@/lib/locales";
 import { blogIndexPath } from "@/lib/blog-paths";
+import { publicFeatures } from "@/lib/public-features";
 import { LocaleFlag } from "@/components/icons/PublicIcons";
 
 export function PublicNavbar({
@@ -19,8 +20,18 @@ export function PublicNavbar({
   const currentLocale = controlledLocale ?? internalLocale;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [localeDropdownOpen, setLocaleDropdownOpen] = useState(false);
+  const [featuresOpen, setFeaturesOpen] = useState(false);
   const t = publicTranslations[currentLocale].nav;
   const activeLocaleInfo = availableLocales.find((l) => l.code === currentLocale) ?? availableLocales[0];
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileMenuOpen]);
 
   const handleSelectLocale = (code: LocaleCode) => {
     setInternalLocale(code);
@@ -48,7 +59,53 @@ export function PublicNavbar({
 
         {/* Desktop Navigation Links */}
         <nav className="public-nav-links" aria-label="Main Navigation">
-          <Link href="/#features" className="public-nav-link">{t.features}</Link>
+          <div
+            className={`public-nav-menu${featuresOpen ? " open" : ""}`}
+            onMouseEnter={() => setFeaturesOpen(true)}
+            onMouseLeave={() => setFeaturesOpen(false)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setFeaturesOpen(false);
+            }}
+          >
+            <button
+              type="button"
+              className="public-nav-link public-nav-menu-trigger"
+              aria-expanded={featuresOpen}
+              aria-haspopup="true"
+              onClick={() => setFeaturesOpen((open) => !open)}
+              onFocus={() => setFeaturesOpen(true)}
+            >
+              {t.features}<span aria-hidden="true">⌄</span>
+            </button>
+            {featuresOpen && (
+              <div className="public-nav-mega-menu">
+                <div>
+                  <strong>Platform features</strong>
+                  {publicFeatures.slice(0, 4).map((feature) => (
+                    <Link href={`/features/${feature.slug}`} key={feature.slug} onClick={() => setFeaturesOpen(false)}>
+                      {feature.title}
+                    </Link>
+                  ))}
+                </div>
+                <div>
+                  <strong>Retail solutions</strong>
+                  {publicFeatures.slice(4).map((feature) => (
+                    <Link href={`/features/${feature.slug}`} key={feature.slug} onClick={() => setFeaturesOpen(false)}>
+                      {feature.title}
+                    </Link>
+                  ))}
+                </div>
+                <div>
+                  <strong>Explore</strong>
+                  <Link href="/tools" onClick={() => setFeaturesOpen(false)}>Free inventory tools</Link>
+                  <Link href="/pricing" onClick={() => setFeaturesOpen(false)}>Plans &amp; pricing</Link>
+                  <Link href="/stores" onClick={() => setFeaturesOpen(false)}>Store directory</Link>
+                  <Link href={blogIndexPath(currentLocale)} onClick={() => setFeaturesOpen(false)}>Retail guides</Link>
+                  <Link href="/register" onClick={() => setFeaturesOpen(false)}>Create an account</Link>
+                </div>
+              </div>
+            )}
+          </div>
           <Link href="/stores" className="public-nav-link">{t.stores}</Link>
           <Link href="/pricing" className="public-nav-link">{t.pricing}</Link>
           <Link href={blogIndexPath(currentLocale)} className="public-nav-link">{t.blog}</Link>
@@ -101,8 +158,10 @@ export function PublicNavbar({
           <button
             type="button"
             className="public-mobile-toggle"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label="Toggle mobile menu"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="public-mobile-navigation"
           >
             {mobileMenuOpen ? (
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -122,17 +181,32 @@ export function PublicNavbar({
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="public-mobile-drawer">
-          <nav className="public-mobile-nav">
-            <Link href="/#features" onClick={() => setMobileMenuOpen(false)}>{t.features}</Link>
+        <>
+          <button
+            type="button"
+            className="public-mobile-backdrop"
+            aria-label="Close navigation overlay"
+            tabIndex={-1}
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="public-mobile-drawer" id="public-mobile-navigation">
+            <nav className="public-mobile-nav" aria-label="Mobile navigation">
+            <strong className="public-mobile-nav-heading">Features</strong>
+            {publicFeatures.map((feature) => (
+              <Link href={`/features/${feature.slug}`} key={feature.slug} onClick={() => setMobileMenuOpen(false)}>
+                {feature.title}
+              </Link>
+            ))}
             <Link href="/stores" onClick={() => setMobileMenuOpen(false)}>{t.stores}</Link>
+            <Link href="/tools" onClick={() => setMobileMenuOpen(false)}>Free shop tools</Link>
             <Link href="/pricing" onClick={() => setMobileMenuOpen(false)}>{t.pricing}</Link>
             <Link href={blogIndexPath(currentLocale)} onClick={() => setMobileMenuOpen(false)}>{t.blog}</Link>
             <div className="public-mobile-divider" />
             <Link href="/login" className="public-mobile-login" onClick={() => setMobileMenuOpen(false)}>{t.login}</Link>
             <Link href="/register" className="public-btn-primary" onClick={() => setMobileMenuOpen(false)}>{t.startFree}</Link>
-          </nav>
-        </div>
+            </nav>
+          </div>
+        </>
       )}
     </header>
   );

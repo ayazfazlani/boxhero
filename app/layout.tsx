@@ -10,13 +10,13 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Jami Trading | Inventory",
-  description: "Jami Trading inventory, stock, transactions, and analytics management system.",
+  title: "POS for Shops | Inventory",
+  description: "POS for Shops inventory, stock, transactions, and analytics management.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Jami Trading",
+    title: "POS for Shops",
   },
   icons: {
     icon: [

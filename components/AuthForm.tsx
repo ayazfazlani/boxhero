@@ -48,13 +48,13 @@ export function AuthForm({ mode, token = "", initialEmail = "" }: { mode: Mode; 
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 20, gap: 8 }}>
           <img
             src="/icons/android/android-launchericon-192-192.png"
-            alt="Jami Trading Logo"
+            alt=""
             width={44}
             height={44}
             style={{ borderRadius: 4, boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)", objectFit: "contain" }}
           />
           <div style={{ textAlign: "center" }}>
-            <span style={{ display: "block", fontSize: 13, fontWeight: 800, letterSpacing: "1.4px", color: "var(--ink)" }}>JAMI TRADING</span>
+            <span style={{ display: "block", fontSize: 13, fontWeight: 800, letterSpacing: "1.4px", color: "var(--ink)" }}>POS FOR SHOPS</span>
             <span style={{ fontSize: 10, color: "var(--muted)", fontWeight: 700, letterSpacing: "1.8px" }}>INVENTORY</span>
           </div>
         </div>

@@ -163,7 +163,7 @@ async function createInvitation(user: NonNullable<Awaited<ReturnType<typeof curr
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
   const link = `${process.env.APP_URL || "http://localhost:3000"}/register?token=${encodeURIComponent(token)}`;
   try {
-    await sendAppMail(email, "Your Jami Trading invitation", `<p>You have been invited to Jami Trading.</p><p><a href="${link}">Accept invitation</a></p><p>This link expires in 24 hours.</p>`);
+    await sendAppMail(email, "Your POS for Shops invitation", `<p>You have been invited to POS for Shops.</p><p><a href="${link}">Accept invitation</a></p><p>This link expires in 24 hours.</p>`);
   } catch (error) {
     console.error("Invitation email delivery failed", error);
     return json({ error: "Invitation email could not be sent. Check SMTP configuration and try again." }, 503);
@@ -210,7 +210,7 @@ async function requestPasswordReset(request: NextRequest) {
     const token = randomBytes(32).toString("base64url");
     const link = `${process.env.APP_URL || "http://localhost:3000"}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
     try {
-      await sendAppMail(user.email, "Reset your Jami Trading password", `<p><a href="${link}">Reset your password</a></p><p>This link expires in 60 minutes.</p>`);
+      await sendAppMail(user.email, "Reset your POS for Shops password", `<p><a href="${link}">Reset your POS for Shops password</a></p><p>This link expires in 60 minutes.</p>`);
       await run(`
         INSERT INTO password_reset_tokens(email, token, created_at) VALUES (?, ?, ?)
         ON CONFLICT(email) DO UPDATE SET token = excluded.token, created_at = excluded.created_at
@@ -498,7 +498,7 @@ async function downloadItemsTemplate(user: NonNullable<Awaited<ReturnType<typeof
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "content-disposition": 'attachment; filename="shumburo-items-template.xlsx"',
+      "content-disposition": 'attachment; filename="pos-for-shops-items-template.xlsx"',
       "cache-control": "no-store",
     },
   });
@@ -922,4 +922,3 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   return safeHandle(request);
 }
-

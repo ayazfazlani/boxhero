@@ -39,7 +39,7 @@ export async function sendSaasVerificationEmail(
   await transporter.sendMail({
     from,
     to: email,
-    subject: "Verify your Shumburo Commerce account",
+    subject: "Verify your POS for Shops account",
     text: `Verify your email address to activate your business account: ${link}\n\nThis link expires in 24 hours.`,
     html: `<p>Verify your email address to activate your business account.</p><p><a href="${link}">Verify email address</a></p><p>This link expires in 24 hours.</p>`,
   });

@@ -33,7 +33,7 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
     <div className="saas-shell">
       <header className="saas-header">
         <div>
-          <span className="muted">SHUMBURO COMMERCE</span>
+          <span className="muted">BUSINESS WORKSPACE</span>
           <h1>{user.organization.name}</h1>
           <p>{categoryLabels[user.organization.business_category] ?? "Business"} · {user.organization.default_currency}</p>
         </div>

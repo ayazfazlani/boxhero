@@ -46,7 +46,7 @@ export default async function StoresDirectoryPage({
            (SELECT city FROM store_locations l WHERE l.store_id = s.id AND l.is_default = true LIMIT 1) as city
     FROM stores s
     JOIN storefronts fs ON fs.store_id = s.id
-    WHERE fs.published = true
+    WHERE fs.published = true AND fs.public_enabled = true
   `;
   const params: any[] = [];
 
@@ -79,7 +79,15 @@ export default async function StoresDirectoryPage({
   let cities: string[] = [];
   try {
     const citiesRes = await saasQuery<{ city: string }>(`
-      SELECT DISTINCT city FROM store_locations WHERE city IS NOT NULL AND city != '' ORDER BY city
+      SELECT DISTINCT l.city
+      FROM store_locations l
+      JOIN storefronts fs
+        ON fs.organization_id = l.organization_id AND fs.store_id = l.store_id
+      WHERE l.city IS NOT NULL AND l.city != ''
+        AND fs.published = true
+        AND fs.public_enabled = true
+        AND COALESCE(fs.settings->'locationIds', '[]'::jsonb) @> to_jsonb(l.id)
+      ORDER BY l.city
     `);
     cities = citiesRes.rows.map((r) => r.city);
   } catch {}
@@ -103,7 +111,7 @@ export default async function StoresDirectoryPage({
           <div className="public-section-head">
             <span className="public-section-badge">Verified Tenant Network</span>
             <h1>Public Stores Directory</h1>
-            <p>Discover real shops and businesses powered by Stockify. Browse their live catalogs and place orders directly.</p>
+            <p>Discover shops and businesses powered by POS for Shops. Browse their live catalogs and contact stores about products.</p>
           </div>
 
           {/* Filters Bar */}

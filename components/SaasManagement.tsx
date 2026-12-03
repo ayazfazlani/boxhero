@@ -30,6 +30,7 @@ type Store = {
     id: string | number;
     slug: string;
     published: boolean;
+    publicEnabled: boolean;
     name: string | null;
     description: string | null;
     seoTitle: string | null;
@@ -60,7 +61,7 @@ type StoreProductItem = {
   total_stock: number;
 };
 type ManagementData = {
-  organization: { name: string; business_category: string; default_currency: string; timezone: string };
+  organization: { name: string; business_category: string; default_currency: string; timezone: string; brand_logo_url: string | null };
   stores: Store[];
   members: Member[];
   roles: Role[];
@@ -110,6 +111,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
     category: user.organization.business_category,
     currency: user.organization.default_currency,
     timezone: "UTC",
+    brandLogoUrl: user.organization.brand_logo_url ?? "",
   });
   const [storefrontForm, setStorefrontForm] = useState({
     slug: "", published: false, locationIds: [] as string[],
@@ -315,6 +317,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
         category: management.organization.business_category,
         currency: management.organization.default_currency,
         timezone: management.organization.timezone,
+        brandLogoUrl: management.organization.brand_logo_url ?? "",
       });
       if (!selectedStoreId && management.stores[0]) setSelectedStoreIdLocal(String(management.stores[0].id));
     } catch (requestError) {
@@ -512,6 +515,11 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                       ) : (
                         <>
                           <p className="saas-public-store-note">Choose which store locations are shown to online customers. Location details are managed here with the storefront settings.</p>
+                          {selectedStore.storefront && !selectedStore.storefront.publicEnabled && (
+                            <p className="saas-plan-limit-note" role="status">
+                              This public store has been disabled by a platform administrator. Only a Super Admin can make it visible again.
+                            </p>
+                          )}
                           <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
                             action: "storefront.save",
                             storeId: selectedStore.id,
@@ -949,6 +957,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                     action: "settings.update", ...organizationForm,
                   })}>
                     <label>Business name<input required maxLength={120} value={organizationForm.name} onChange={(event) => setOrganizationForm({ ...organizationForm, name: event.target.value })} /></label>
+                    <label>Brand logo URL<input type="url" maxLength={1000} value={organizationForm.brandLogoUrl} onChange={(event) => setOrganizationForm({ ...organizationForm, brandLogoUrl: event.target.value })} placeholder="https://example.com/logo.png" /><small className="muted">Shown in your workspace sidebar. Leave blank to use your business initial.</small></label>
                     <label>Business category<select value={organizationForm.category} onChange={(event) => setOrganizationForm({ ...organizationForm, category: event.target.value })}>
                       {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                     </select></label>

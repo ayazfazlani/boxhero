@@ -83,12 +83,12 @@ export function Workspace({ user, children }: { user: AppUser; children: ReactNo
         <Link className="brand" href="/dashboard">
           <img
             src="/icons/android/android-launchericon-192-192.png"
-            alt="Jami Trading Logo"
+            alt=""
             width={38}
             height={38}
             style={{ borderRadius: 4, objectFit: "contain" }}
           />
-          <span><strong>JAMI</strong><small>TRADING</small></span>
+          <span><strong>{teams.find((team) => team.id === user.current_team_id)?.name ?? "POS for Shops"}</strong><small>INVENTORY</small></span>
         </Link>
         <div className="nav-caption">WORKSPACE</div>
         {switchableTeams.length > 1 && <label className="sidebar-store-switch">

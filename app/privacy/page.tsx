@@ -1,10 +1,18 @@
 import type { Metadata } from "next";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
+import { getSiteUrl } from "@/lib/site-url";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy | Stockify",
-  description: "Stockify privacy policy and data protection commitments for store owners and customers.",
+  title: "Privacy Policy | POS for Shops",
+  description: "Learn how POS for Shops handles account, business, inventory, and customer order information.",
+  alternates: { canonical: `${getSiteUrl()}/privacy` },
+  openGraph: {
+    title: "Privacy Policy | POS for Shops",
+    description: "How POS for Shops handles account and business information.",
+    url: `${getSiteUrl()}/privacy`,
+    type: "website",
+  },
 };
 
 export default function PrivacyPage() {
@@ -19,7 +27,7 @@ export default function PrivacyPage() {
 
           <h2>1. Introduction</h2>
           <p>
-            At Stockify, we take your privacy and the confidentiality of your retail business seriously. This policy explains what information we collect when you use our Point of Sale (POS) and inventory platform, and how we protect it.
+            POS for Shops collects information needed to provide its point-of-sale and inventory services. This policy explains what information we collect when you use the platform and how it is used.
           </p>
 
           <h2>2. Information We Collect</h2>
@@ -29,7 +37,7 @@ export default function PrivacyPage() {
 
           <h2>3. Multi-Tenant Data Isolation</h2>
           <p>
-            Every tenant on Stockify operates within an isolated database scope enforced by Postgres Row-Level Security (RLS) and cryptographic tenant context bindings. Your store inventory, sales, and employee accounts are never visible to other businesses.
+            Business account data is scoped to the business account using the platform&apos;s tenant-aware data access controls.
           </p>
 
           <h2>4. Customer Orders & WhatsApp Data</h2>
@@ -39,7 +47,7 @@ export default function PrivacyPage() {
 
           <h2>5. Contact Us</h2>
           <p>
-            If you have questions about our data handling practices or wish to request data export, please contact support@stockify.jamitrading.com.
+            For privacy questions or data requests, use the contact details provided by your POS for Shops account administrator.
           </p>
         </div>
       </main>

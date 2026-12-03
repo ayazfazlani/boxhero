@@ -126,7 +126,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
     <main className="auth-page">
       <section className="auth-card" style={{ maxWidth: mode === "register" ? 600 : 440 }}>
         <div style={{ marginBottom: 22 }}>
-          <span className="muted">SHUMBURO COMMERCE</span>
+          <Link className="saas-auth-brand" href="/">POS for Shops</Link>
           <h1 style={{ marginTop: 8 }}>
             {mode === "register" ? "Set up your business" : "Welcome back"}
           </h1>

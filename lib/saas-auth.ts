@@ -42,6 +42,7 @@ export type SaasUser = {
     slug: string;
     business_category: string;
     default_currency: string;
+    brand_logo_url: string | null;
     plan: string;
     subscription_status: string;
     trial_ends_at: string | null;
@@ -132,6 +133,7 @@ export async function currentSaasUser(): Promise<SaasUser | null> {
       organization_slug: string;
       business_category: string;
       default_currency: string;
+      brand_logo_url: string | null;
       plan: string;
       subscription_status: string;
       trial_ends_at: Date | null;
@@ -140,7 +142,7 @@ export async function currentSaasUser(): Promise<SaasUser | null> {
     }>(
       `SELECT u.id, u.name, u.email, u.email_verified_at, o.name AS organization_name,
               o.slug AS organization_slug, o.business_category,
-              o.default_currency, p.key AS plan, s.status AS subscription_status,
+              o.default_currency, o.brand_logo_url, p.key AS plan, s.status AS subscription_status,
               s.current_period_end AS trial_ends_at,
               EXISTS (SELECT 1 FROM platform_admins WHERE user_id = u.id) AS is_platform_admin
        FROM users u
@@ -238,6 +240,7 @@ export async function currentSaasUser(): Promise<SaasUser | null> {
         slug: account.organization_slug,
         business_category: account.business_category,
         default_currency: account.default_currency,
+        brand_logo_url: account.brand_logo_url,
         plan: account.plan,
         subscription_status: account.subscription_status,
         trial_ends_at: account.trial_ends_at?.toISOString() ?? null,

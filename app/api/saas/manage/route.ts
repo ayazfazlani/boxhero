@@ -19,6 +19,14 @@ function positiveId(value: unknown): number | null {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+function isMissingBrandingMigration(error: unknown): boolean {
+  return Boolean(
+    error && typeof error === "object" && "code" in error && error.code === "42703" &&
+    "message" in error && typeof error.message === "string" &&
+    error.message.includes("brand_logo_url")
+  );
+}
+
 function validTimezone(value: string) {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
@@ -86,7 +94,7 @@ export async function GET() {
     const result = await withSaasTenant(user.organization.id, user.id, async () => {
       const [organization, stores, members, roles, permissions, limits, categoryChoices] = await Promise.all([
         saasQuery(
-          `SELECT name, business_category, default_currency, timezone, owner_user_id
+          `SELECT name, business_category, default_currency, timezone, brand_logo_url, owner_user_id
            FROM organizations WHERE id = $1`,
           [user.organization.id]
         ),
@@ -96,6 +104,7 @@ export async function GET() {
                   st.default_currency, st.status,
                   (SELECT jsonb_build_object(
                     'id', fs.id, 'slug', fs.slug, 'published', fs.published,
+                    'publicEnabled', fs.public_enabled,
                     'name', fs.name, 'description', fs.description,
                     'seoTitle', fs.seo_title, 'seoDescription', fs.seo_description,
                     'logoUrl', fs.logo_url, 'bannerUrl', fs.banner_url,
@@ -185,6 +194,9 @@ export async function GET() {
 
     return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {
+    if (isMissingBrandingMigration(error)) {
+      return fail(503, "The organization branding migration is pending. Run npm run db:migrate and try again.");
+    }
     console.error("[saas manage GET] request failed:", error);
     return fail(500, "We could not load store and team settings.");
   }
@@ -661,6 +673,19 @@ export async function POST(request: Request) {
           const category = typeof value.category === "string" ? value.category : "";
           const currency = typeof value.currency === "string" ? value.currency.trim().toUpperCase() : "";
           const timezone = typeof value.timezone === "string" ? value.timezone.trim() : "";
+          const brandLogoUrl = typeof value.brandLogoUrl === "string" ? value.brandLogoUrl.trim() : "";
+          let validBrandLogoUrl = "";
+          if (brandLogoUrl) {
+            try {
+              const parsedUrl = new URL(brandLogoUrl);
+              if (!["http:", "https:"].includes(parsedUrl.protocol) || brandLogoUrl.length > 1000) {
+                throw new Error("invalid URL");
+              }
+              validBrandLogoUrl = parsedUrl.toString();
+            } catch {
+              throw new ManagementError(400, "Enter a valid HTTP or HTTPS logo URL.");
+            }
+          }
           if (!name || name.length > 120 ||
               !["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"].includes(category) ||
               !/^[A-Z]{3}$/.test(currency) || !validTimezone(timezone)) {
@@ -668,11 +693,11 @@ export async function POST(request: Request) {
           }
           await saasQuery(
             `UPDATE organizations SET name = $2, business_category = $3,
-                    default_currency = $4, timezone = $5, updated_at = now()
+                    default_currency = $4, timezone = $5, brand_logo_url = $6, updated_at = now()
              WHERE id = $1`,
-            [organizationId, name, category, currency, timezone]
+            [organizationId, name, category, currency, timezone, validBrandLogoUrl || null]
           );
-          await writeAudit("organization.settings.updated", userId, organizationId, "organization", String(organizationId), { name, category, currency, timezone });
+          await writeAudit("organization.settings.updated", userId, organizationId, "organization", String(organizationId), { name, category, currency, timezone, hasBrandLogo: Boolean(validBrandLogoUrl) });
           return { message: "Organization settings saved." };
         }
 
@@ -682,6 +707,9 @@ export async function POST(request: Request) {
     return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (error instanceof ManagementError) return fail(error.status, error.message);
+    if (isMissingBrandingMigration(error)) {
+      return fail(503, "The organization branding migration is pending. Run npm run db:migrate and try again.");
+    }
     if (error && typeof error === "object" && "code" in error && error.code === "23505") {
       return fail(409, "A role, store, or storefront slug already exists.");
     }

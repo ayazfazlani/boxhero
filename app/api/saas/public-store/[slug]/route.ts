@@ -25,7 +25,7 @@ async function findStorefront(slug: string) {
   }>(
     `SELECT organization_id, store_id
      FROM storefronts
-     WHERE slug = $1 AND published = true`,
+     WHERE slug = $1 AND published = true AND public_enabled = true`,
     [slug]
   );
 }
@@ -66,7 +66,8 @@ export async function GET(
            FROM stores s
            JOIN storefronts fs ON fs.organization_id = s.organization_id
              AND fs.store_id = s.id
-           WHERE s.organization_id = $1 AND s.id = $2 AND fs.published = true`,
+           WHERE s.organization_id = $1 AND s.id = $2
+             AND fs.published = true AND fs.public_enabled = true`,
           [organizationId, storeId]
         ),
         saasQuery(
@@ -75,7 +76,7 @@ export async function GET(
            JOIN storefronts fs ON fs.organization_id = l.organization_id
              AND fs.store_id = l.store_id
            WHERE l.organization_id = $1 AND l.store_id = $2
-             AND fs.published = true
+             AND fs.published = true AND fs.public_enabled = true
              AND COALESCE(fs.settings->'locationIds', '[]'::jsonb)
                @> to_jsonb(l.id)
            ORDER BY l.is_default DESC, l.name`,
@@ -96,7 +97,7 @@ export async function GET(
                     WHERE ib.organization_id = v.organization_id
                       AND ib.store_id = v.store_id
                       AND ib.variant_id = v.id
-                      AND fs.published = true
+                      AND fs.published = true AND fs.public_enabled = true
                       AND COALESCE(fs.settings->'locationIds', '[]'::jsonb)
                         @> to_jsonb(ib.location_id)
                   ), 0) AS quantity,
@@ -179,7 +180,7 @@ export async function POST(
           `SELECT l.id FROM store_locations l
            JOIN storefronts fs ON fs.organization_id = l.organization_id AND fs.store_id = l.store_id
            WHERE l.organization_id = $1 AND l.store_id = $2 AND l.id = $3
-             AND fs.published = true
+             AND fs.published = true AND fs.public_enabled = true
              AND COALESCE(fs.settings->'locationIds', '[]'::jsonb) @> to_jsonb(l.id)`,
           [organizationId, storeId, locationId]
         );

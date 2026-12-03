@@ -131,13 +131,14 @@ export function SaasWorkspaceShell({
         />
         <aside className="saas-sidebar">
           <Link className="saas-brand" href="/app" onClick={() => setMenuOpen(false)}>
-            <img
-              src="/icons/android/android-launchericon-192-192.png"
-              alt=""
-              width={38}
-              height={38}
-            />
-            <span><strong>JAMI</strong><small>TRADING</small></span>
+            {user.organization.brand_logo_url ? (
+              <img src={user.organization.brand_logo_url} alt="" width={38} height={38} />
+            ) : (
+              <span className="saas-brand-mark" aria-hidden="true">
+                {user.organization.name.trim().slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <span><strong>{user.organization.name}</strong><small>{user.organization.plan} plan</small></span>
           </Link>
           <div className="saas-nav-caption">WORKSPACE</div>
           <nav className="saas-nav-list" aria-label="Business workspace">

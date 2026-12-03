@@ -12,6 +12,11 @@ type Plan = {
   id: number | string;
   key: string;
   name: string;
+  description: string;
+  monthly_price: number | string;
+  yearly_price: number | string | null;
+  currency: string;
+  featured: boolean;
   active: boolean;
   sort_order: number;
   features: PlanFeature[];
@@ -64,6 +69,19 @@ type PlatformUser = {
     isOwner: boolean;
   }>;
 };
+type PlatformStorefront = {
+  id: number | string;
+  slug: string;
+  published: boolean;
+  public_enabled: boolean;
+  updated_at: string;
+  name: string;
+  organization_id: number | string;
+  organization_name: string;
+  organization_status: string;
+  owner_email: string;
+  product_count: number | string;
+};
 type AdminData = {
   metrics: Record<string, string | number>;
   tenants: Tenant[];
@@ -72,13 +90,15 @@ type AdminData = {
   users: PlatformUser[];
   activity: Array<Record<string, unknown>>;
   webhookEvents: Array<Record<string, unknown>>;
+  publicStores: PlatformStorefront[];
 };
 
-type AdminPanel = "overview" | "tenants" | "subscriptions" | "plans" | "users" | "blogs" | "activity";
+type AdminPanel = "overview" | "tenants" | "subscriptions" | "plans" | "users" | "blogs" | "activity" | "public-stores";
 
 const adminNavigation: Array<{ id: AdminPanel; title: string; icon: string; group: string }> = [
   { id: "overview", title: "Overview", icon: "⌂", group: "Platform" },
   { id: "tenants", title: "Tenants", icon: "▣", group: "Platform" },
+  { id: "public-stores", title: "Public stores", icon: "⌖", group: "Platform" },
   { id: "subscriptions", title: "Subscriptions & billing", icon: "＄", group: "Commerce" },
   { id: "plans", title: "Plans & pricing", icon: "◇", group: "Commerce" },
   { id: "blogs", title: "Blogs", icon: "✎", group: "Content" },
@@ -100,6 +120,11 @@ const subscriptionStatuses = [
 const emptyPlan = (): Omit<Plan, "id"> => ({
   key: "",
   name: "",
+  description: "",
+  monthly_price: 0,
+  yearly_price: null,
+  currency: "USD",
+  featured: false,
   active: true,
   sort_order: 10,
   features: Object.keys(featureLabels).map((key) => ({
@@ -137,6 +162,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
   const [notice, setNotice] = useState("");
   const [tenantSearch, setTenantSearch] = useState("");
   const [userSearch, setUserSearch] = useState("");
+  const [publicStoreSearch, setPublicStoreSearch] = useState("");
   const [selectedTenantId, setSelectedTenantId] = useState("");
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [tenantStatus, setTenantStatus] = useState("active");
@@ -210,6 +236,17 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
       ]),
     ].some((value) => value.toLocaleLowerCase().includes(search)));
   }, [data?.users, userSearch]);
+  const filteredPublicStores = useMemo(() => {
+    const search = publicStoreSearch.trim().toLocaleLowerCase();
+    const stores = data?.publicStores ?? [];
+    if (!search) return stores;
+    return stores.filter((store) => [
+      store.name,
+      store.slug,
+      store.organization_name,
+      store.owner_email,
+    ].some((value) => value.toLocaleLowerCase().includes(search)));
+  }, [data?.publicStores, publicStoreSearch]);
   const visibleTenants = activePanel === "subscriptions"
     ? filteredTenants.filter((tenant) => tenant.subscription_id)
     : filteredTenants;
@@ -301,6 +338,8 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
     setPlanForm({
       ...plan,
       sort_order: Number(plan.sort_order),
+      monthly_price: Number(plan.monthly_price),
+      yearly_price: plan.yearly_price === null ? null : Number(plan.yearly_price),
       features: Object.keys(featureLabels).map((key) =>
         plan.features.find((feature) => feature.key === key) ?? { key, enabled: false, limit: null }
       ),
@@ -368,7 +407,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
         <aside className="platform-admin-sidebar">
           <Link href="/platform-admin" className="platform-admin-brand">
             <span aria-hidden="true">◆</span>
-            <span><strong>SHUMBURO</strong><small>PLATFORM ADMIN</small></span>
+            <span><strong>POS FOR SHOPS</strong><small>PLATFORM ADMIN</small></span>
           </Link>
           {(["Platform", "Commerce", "Content", "Manage"] as const).map((group) => (
             <div className="platform-admin-nav-group" key={group}>
@@ -416,6 +455,8 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                     ? "Manage platform plans, entitlements, and Stripe price mappings."
                     : activePanel === "blogs"
                       ? "Create and publish blog posts with Cloudinary images for SEO and marketing."
+                      : activePanel === "public-stores"
+                        ? "Review public storefronts and hide fake or unverified listings without deleting their inventory."
                       : activePanel === "users"
                         ? "Search platform accounts and manage tenant membership access."
                         : "Review platform administrator actions and billing events."}</p>
@@ -692,6 +733,83 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
             </section>
           )}
 
+          {activePanel === "public-stores" && (
+            <section className="saas-card saas-admin-users">
+              <div className="saas-section-heading">
+                <div>
+                  <span className="muted">PUBLIC VISIBILITY</span>
+                  <h2>Storefronts shown to visitors</h2>
+                </div>
+                <span>{filteredPublicStores.length} / {data.publicStores.length} stores</span>
+              </div>
+              <p className="saas-admin-warning">
+                Disabling a storefront hides it from the directory, homepage, sitemap, product pages, and public API. The platform restriction overrides the owner’s publish setting; store and inventory data remain unchanged.
+              </p>
+              <label className="search-field saas-admin-search">
+                <span aria-hidden="true">⌕</span>
+                <input
+                  type="search"
+                  aria-label="Search public stores"
+                  placeholder="Search store, tenant, owner, or URL slug…"
+                  value={publicStoreSearch}
+                  onChange={(event) => setPublicStoreSearch(event.target.value)}
+                />
+              </label>
+              {!filteredPublicStores.length ? (
+                <div className="saas-empty-state">
+                  <strong>{data.publicStores.length ? "No matching stores" : "No public storefronts configured"}</strong>
+                </div>
+              ) : (
+                <div className="saas-table-wrap">
+                  <table className="saas-table">
+                    <thead>
+                      <tr><th>Store</th><th>Tenant / owner</th><th>Products</th><th>Visibility</th><th>Action</th></tr>
+                    </thead>
+                    <tbody>
+                      {filteredPublicStores.map((store) => (
+                        <tr key={store.id}>
+                          <td>
+                            <strong>{store.name}</strong>
+                            <br />
+                            <small>/{store.slug}</small>
+                            {store.public_enabled && store.published && (
+                              <>
+                                {" · "}
+                                <Link href={`/store/${store.slug}`} target="_blank" rel="noreferrer">Open public page</Link>
+                              </>
+                            )}
+                          </td>
+                          <td>{store.organization_name}<br /><small>{store.owner_email}</small></td>
+                          <td>{displayNumber(store.product_count)}</td>
+                          <td>
+                            <span className={`saas-admin-status ${store.public_enabled && store.published ? "active" : "suspended"}`}>
+                              {!store.public_enabled ? "Disabled by admin" : store.published ? "Public" : "Not published"}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className={`button${store.public_enabled && store.published ? "" : " primary"}`}
+                              disabled={busy}
+                              aria-label={`${store.public_enabled && store.published ? "Disable" : "Enable"} public listing for ${store.name}`}
+                              onClick={() => void runQuickAction({
+                                action: "storefront.publish.update",
+                                storefrontId: store.id,
+                                publicEnabled: !(store.public_enabled && store.published),
+                              })}
+                            >
+                              {store.public_enabled && store.published ? "Disable public listing" : "Enable public store"}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
           {activePanel === "users" && (
             <section className="saas-card saas-admin-users">
               <div className="saas-section-heading">
@@ -820,6 +938,11 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                     ...(editingPlanId && editingPlanId !== "new" ? { planId: editingPlanId } : {}),
                     key: planForm.key,
                     name: planForm.name,
+                    description: planForm.description,
+                    monthlyPrice: planForm.monthly_price,
+                    yearlyPrice: planForm.yearly_price === "" ? null : planForm.yearly_price,
+                    currency: planForm.currency,
+                    featured: planForm.featured,
                     active: planForm.active,
                     sortOrder: planForm.sort_order,
                     features: planForm.features.map((feature) => ({
@@ -831,8 +954,13 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                     <div className="saas-admin-form-grid">
                       <label>Plan key<input required pattern="[a-z0-9][a-z0-9_-]{1,39}" value={planForm.key} onChange={(event) => setPlanForm({ ...planForm, key: event.target.value.toLowerCase() })} /></label>
                       <label>Display name<input required maxLength={100} value={planForm.name} onChange={(event) => setPlanForm({ ...planForm, name: event.target.value })} /></label>
+                      <label className="saas-plan-description">Public description<input required maxLength={500} value={planForm.description} onChange={(event) => setPlanForm({ ...planForm, description: event.target.value })} /></label>
+                      <label>Monthly price<input required type="number" min="0" max="99999999.99" step="0.01" value={planForm.monthly_price} onChange={(event) => setPlanForm({ ...planForm, monthly_price: event.target.value === "" ? "" : Number(event.target.value) })} /></label>
+                      <label>Yearly price<input type="number" min="0" max="99999999.99" step="0.01" value={planForm.yearly_price ?? ""} onChange={(event) => setPlanForm({ ...planForm, yearly_price: event.target.value === "" ? null : Number(event.target.value) })} placeholder="Not offered" /></label>
+                      <label>Currency<input required maxLength={3} minLength={3} value={planForm.currency} onChange={(event) => setPlanForm({ ...planForm, currency: event.target.value.toUpperCase() })} /></label>
                       <label>Sort order<input required type="number" min="0" max="32767" value={planForm.sort_order} onChange={(event) => setPlanForm({ ...planForm, sort_order: Number(event.target.value) })} /></label>
                       <label className="saas-admin-checkbox"><input type="checkbox" checked={planForm.active} onChange={(event) => setPlanForm({ ...planForm, active: event.target.checked })} />Plan is active</label>
+                      <label className="saas-admin-checkbox"><input type="checkbox" checked={planForm.featured} onChange={(event) => setPlanForm({ ...planForm, featured: event.target.checked })} />Feature this plan publicly</label>
                     </div>
                     <fieldset className="saas-plan-feature-editor">
                       <legend>Features and limits</legend>

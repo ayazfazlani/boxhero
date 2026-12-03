@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { saasQuery } from "@/lib/saas-db";
 import { getSiteUrl } from "@/lib/site-url";
 import { PublicLandingPage, type FeaturedStore, type FeaturedPost } from "@/components/PublicLandingPage";
+import { getPublicPlans, type PublicPlan } from "@/lib/public-plans";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,7 @@ const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
   title: "POS for Shops — Modern Retail POS & Multi-Store Inventory Management Software",
-  description: "All-in-one cloud POS and multi-location inventory system for retail shops. Fast barcode billing, stock transfers, customer webshops with WhatsApp orders, and real-time profit analytics.",
+  description: "Cloud POS and retail inventory software for shops: barcode billing, multi-store stock transfers, online storefronts, and sales analytics.",
   keywords: ["POS for Shops", "POS system", "inventory management", "retail POS", "small business billing", "multi-store inventory", "WhatsApp ordering storefront"],
   openGraph: {
     title: "POS for Shops — Modern Retail POS & Inventory Software",
@@ -31,6 +32,8 @@ export const metadata: Metadata = {
 export default async function HomePage() {
   let featuredStores: FeaturedStore[] = [];
   let featuredPosts: FeaturedPost[] = [];
+  let plans: PublicPlan[] = [];
+  let plansLoadError = false;
 
   try {
     const storesResult = await saasQuery<FeaturedStore>(`
@@ -39,7 +42,7 @@ export default async function HomePage() {
              (SELECT city FROM store_locations l WHERE l.store_id = s.id AND l.is_default = true LIMIT 1) as city
       FROM stores s
       JOIN storefronts fs ON fs.store_id = s.id
-      WHERE fs.published = true
+      WHERE fs.published = true AND fs.public_enabled = true
       ORDER BY product_count DESC, s.id ASC
       LIMIT 8;
     `);
@@ -61,6 +64,13 @@ export default async function HomePage() {
     console.error("Failed to load featured blog posts for landing page:", err);
   }
 
+  try {
+    plans = await getPublicPlans();
+  } catch (err) {
+    plansLoadError = true;
+    console.error("Failed to load public plans for landing page:", err);
+  }
+
   const organizationSchema = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
@@ -76,7 +86,7 @@ export default async function HomePage() {
     },
     "publisher": {
       "@type": "Organization",
-      "name": "POS for Shops Inc.",
+      "name": "POS for Shops",
       "url": siteUrl,
     },
   };
@@ -87,7 +97,12 @@ export default async function HomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
       />
-      <PublicLandingPage featuredStores={featuredStores} featuredPosts={featuredPosts} />
+      <PublicLandingPage
+        featuredStores={featuredStores}
+        featuredPosts={featuredPosts}
+        plans={plans}
+        plansLoadError={plansLoadError}
+      />
     </>
   );
 }

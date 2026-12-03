@@ -38,7 +38,7 @@ function positiveId(value: unknown): number | null {
 function isPendingPlatformMigration(error: unknown) {
   return Boolean(
     error && typeof error === "object" && "code" in error &&
-    (error.code === "42P01" || error.code === "42883")
+    (error.code === "42P01" || error.code === "42883" || error.code === "42703")
   );
 }
 
@@ -48,6 +48,23 @@ function limitValue(value: unknown): number | null | undefined {
   return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 1_000_000_000
     ? parsed
     : undefined;
+}
+
+function validCurrency(value: string): boolean {
+  if (!/^[A-Z]{3}$/.test(value)) return false;
+  try {
+    new Intl.NumberFormat("en-US", { style: "currency", currency: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validPriceAmount(value: number): boolean {
+  return Number.isFinite(value) &&
+    value >= 0 &&
+    value <= 99_999_999.99 &&
+    Number(value.toFixed(2)) === value;
 }
 
 async function writePlatformAudit(
@@ -79,7 +96,7 @@ export async function GET() {
     if (!user.isPlatformAdmin) return fail(403, "Super Admin access is not enabled for this account.");
 
     const result = await withSaasPlatformAdmin(user.id, async () => {
-      const [metrics, tenants, plans, permissions, users, activity, webhookEvents] = await Promise.all([
+      const [metrics, tenants, plans, permissions, users, activity, webhookEvents, publicStores] = await Promise.all([
         saasQuery(
           `SELECT
              (SELECT count(*) FROM organizations) AS organizations,
@@ -131,6 +148,7 @@ export async function GET() {
         ),
         saasQuery(
           `SELECT p.id, p.key, p.name, p.active, p.sort_order, p.created_at,
+                  p.description, p.monthly_price, p.yearly_price, p.currency, p.featured,
                   COALESCE((
                     SELECT jsonb_agg(jsonb_build_object(
                       'key', pf.feature_key, 'enabled', pf.enabled, 'limit', pf.limit_value
@@ -181,6 +199,22 @@ export async function GET() {
           `SELECT id, event_type, received_at, processed_at
            FROM stripe_webhook_events ORDER BY received_at DESC LIMIT 50`
         ),
+        saasQuery(
+          `SELECT fs.id, fs.slug, fs.published, fs.public_enabled, fs.updated_at,
+                  COALESCE(fs.name, st.name) AS name,
+                  o.id AS organization_id, o.name AS organization_name,
+                  o.status AS organization_status, owner.email AS owner_email,
+                  (SELECT count(*) FROM products p
+                   WHERE p.organization_id = fs.organization_id
+                     AND p.store_id = fs.store_id
+                     AND p.public_published = true
+                     AND p.status = 'active') AS product_count
+           FROM storefronts fs
+           JOIN stores st ON st.organization_id = fs.organization_id AND st.id = fs.store_id
+           JOIN organizations o ON o.id = fs.organization_id
+           JOIN users owner ON owner.id = o.owner_user_id
+           ORDER BY fs.published DESC, o.name, fs.name NULLS LAST, st.name`
+        ),
       ]);
       return {
         metrics: metrics.rows[0],
@@ -193,6 +227,7 @@ export async function GET() {
         })),
         activity: activity.rows,
         webhookEvents: webhookEvents.rows,
+        publicStores: publicStores.rows,
       };
     });
 
@@ -223,6 +258,42 @@ export async function POST(request: Request) {
     }
 
     const result = await withSaasPlatformAdmin(user.id, () => saasTransaction(async () => {
+      if (value.action === "storefront.publish.update") {
+        const storefrontId = positiveId(value.storefrontId);
+        const publicEnabled = value.publicEnabled;
+        if (!storefrontId || typeof publicEnabled !== "boolean") {
+          throw new AdminRequestError(400, "Choose a storefront and a valid public visibility setting.");
+        }
+        const updated = await saasQuery<{
+          organization_id: string;
+          slug: string;
+          name: string | null;
+          published: boolean;
+        }>(
+          `UPDATE storefronts
+           SET public_enabled = $2,
+               published = CASE WHEN $2 THEN true ELSE published END,
+               updated_at = now()
+           WHERE id = $1
+           RETURNING organization_id, slug, name, published`,
+          [storefrontId, publicEnabled]
+        );
+        if (!updated.rowCount) throw new AdminRequestError(404, "Public storefront not found.");
+        const storefront = updated.rows[0];
+        await writePlatformAudit(
+          user.id,
+          publicEnabled ? "platform.storefront.enabled" : "platform.storefront.disabled",
+          "storefront",
+          String(storefrontId),
+          { publicEnabled, published: storefront.published, slug: storefront.slug, name: storefront.name }
+        );
+        return {
+          message: publicEnabled
+            ? "Public storefront is enabled and published."
+            : "Public storefront is disabled and hidden.",
+        };
+      }
+
       if (value.action === "tenant.update") {
         const organizationId = positiveId(value.organizationId);
         const status = typeof value.status === "string" ? value.status : "";
@@ -444,11 +515,27 @@ export async function POST(request: Request) {
         if (value.planId && !planId) throw new AdminRequestError(400, "Choose a valid plan.");
         const key = typeof value.key === "string" ? value.key.trim().toLowerCase() : "";
         const name = typeof value.name === "string" ? value.name.trim() : "";
+        const description = typeof value.description === "string" ? value.description.trim() : "";
+        const monthlyPrice = typeof value.monthlyPrice === "number" || typeof value.monthlyPrice === "string"
+          ? Number(value.monthlyPrice)
+          : Number.NaN;
+        const yearlyPrice = value.yearlyPrice === null || value.yearlyPrice === ""
+          ? null
+          : typeof value.yearlyPrice === "number" || typeof value.yearlyPrice === "string"
+            ? Number(value.yearlyPrice)
+            : Number.NaN;
+        const currency = typeof value.currency === "string" ? value.currency.trim().toUpperCase() : "";
+        const featured = value.featured === true;
         const active = value.active === true;
         const sortOrder = Number(value.sortOrder);
         if (!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(key) || !name || name.length > 100 ||
             !Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 32767) {
           throw new AdminRequestError(400, "Enter a valid plan key, name, and sort order.");
+        }
+        if (!description || description.length > 500 || !validCurrency(currency) ||
+            !validPriceAmount(monthlyPrice) ||
+            (yearlyPrice !== null && !validPriceAmount(yearlyPrice))) {
+          throw new AdminRequestError(400, "Enter valid public plan details and prices.");
         }
         if (!Array.isArray(value.features) || value.features.length !== featureKeys.length) {
           throw new AdminRequestError(400, "Submit all supported plan feature settings.");
@@ -486,15 +573,20 @@ export async function POST(request: Request) {
           let id: number;
           if (planId) {
             const updated = await saasQuery<{ id: string }>(
-              "UPDATE plans SET key = $2, name = $3, active = $4, sort_order = $5 WHERE id = $1 RETURNING id",
-              [planId, key, name, active, sortOrder]
+              `UPDATE plans
+               SET key = $2, name = $3, active = $4, sort_order = $5, description = $6,
+                   monthly_price = $7, yearly_price = $8, currency = $9, featured = $10
+               WHERE id = $1 RETURNING id`,
+              [planId, key, name, active, sortOrder, description, monthlyPrice, yearlyPrice, currency, featured]
             );
             if (!updated.rowCount) throw new AdminRequestError(404, "Plan not found.");
             id = planId;
           } else {
             const created = await saasQuery<{ id: string }>(
-              "INSERT INTO plans(key, name, active, sort_order) VALUES ($1, $2, $3, $4) RETURNING id",
-              [key, name, active, sortOrder]
+              `INSERT INTO plans(
+                 key, name, active, sort_order, description, monthly_price, yearly_price, currency, featured
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+              [key, name, active, sortOrder, description, monthlyPrice, yearlyPrice, currency, featured]
             );
             id = Number(created.rows[0].id);
           }
@@ -532,7 +624,10 @@ export async function POST(request: Request) {
         });
 
         await writePlatformAudit(user.id, planId ? "platform.plan.updated" : "platform.plan.created",
-          "plan", String(savedPlan), { key, name, active, features, prices: parsedPrices });
+          "plan", String(savedPlan), {
+            key, name, active, description, monthlyPrice, yearlyPrice, currency, featured,
+            features, prices: parsedPrices,
+          });
         return { message: "Plan saved.", planId: savedPlan };
       }
 

@@ -1,4 +1,4 @@
-# Shumburo Store — Next.js
+# POS for Shops — Next.js
 
 This is the Next.js replacement for the Laravel stock-management application. The original inventory database remains untouched during the SaaS rollout.
 
@@ -49,9 +49,11 @@ The platform Super Admin is separate from tenant-owned roles and has its own sta
 
 Before using the panel, run `npm run db:migrate` with `SAAS_MIGRATIONS_DATABASE_URL` set to the schema-owner PostgreSQL URL. Migration `0002_platform_admin_rls.sql` adds the audited platform-admin table and explicit RLS checks for cross-tenant operations. In production, bootstrap the first verified administrator by inserting their `users.id` into `platform_admins` using a controlled database-owner operation. Once signed in, administrators can grant or revoke Super Admin access for verified accounts from Platform Admin → Users; changes are audited, self-revocation and removal of the last database administrator are blocked. Never grant access based on a request parameter or tenant role.
 
-The panel provides tenant and subscription-record management, plan entitlements and Stripe price-ID mappings, tenant usage, and an admin audit log. Subscription edits are administrative database changes only; Stripe checkout, invoicing, refunds, and webhook synchronization are not implemented yet. Plans can independently include barcode scanning and public-store configuration.
+The panel provides tenant and subscription-record management, public plan names, descriptions, prices, feature entitlements and Stripe price-ID mappings, tenant usage, and an admin audit log. Active plans and their enabled features are shown on the public homepage and pricing page; update plans from Platform Admin → Plans & pricing. Subscription edits are administrative database changes only; Stripe checkout, invoicing, refunds, and webhook synchronization are not implemented yet. Tenant business names and optional logo URLs are shown in the workspace sidebar. Run `npm run db:migrate` before deploying these changes so migrations `0012_organization_branding.sql` and `0013_public_plan_details.sql` are applied.
 
-If PostgreSQL is not installed yet, start a local PostgreSQL server or container and create the `shumburo_saas` database first. The app cannot save signup accounts until PostgreSQL is running and `npm run db:migrate` has completed. Signup will show an explicit “Account not created” message when this setup is missing.
+The public feature pages are available at `/features/{feature}` and are included in the XML sitemap.
+
+If PostgreSQL is not installed yet, start a local PostgreSQL server or container and create a dedicated SaaS database first. The app cannot save signup accounts until PostgreSQL is running and `npm run db:migrate` has completed. Signup will show an explicit “Account not created” message when this setup is missing.
 
 **This is not a production cutover.** The SaaS workspace uses its own tenant-aware authentication and API routes, while the original inventory application and its `DATABASE_URL` remain separate. Keep the existing inventory database unchanged until a planned migration and production cutover are completed. Migration `0003_category_inventory_entitlements.sql` adds store-category detail tables, barcode indexes, and the barcode/public-store plan entitlements.
 

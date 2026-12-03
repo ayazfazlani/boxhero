@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
+import { PublicPricingGrid } from "@/components/PublicPricingGrid";
 import { availableLocales, publicTranslations, type LocaleCode } from "@/lib/locales";
 import { blogIndexPath, blogPostPath } from "@/lib/blog-paths";
+import type { PublicPlan } from "@/lib/public-plans";
 import {
   IconCart,
   IconCheck,
@@ -80,12 +82,15 @@ export interface FeaturedPost {
 export function PublicLandingPage({
   featuredStores = [],
   featuredPosts = [],
+  plans = [],
+  plansLoadError = false,
 }: {
   featuredStores?: FeaturedStore[];
   featuredPosts?: FeaturedPost[];
+  plans?: PublicPlan[];
+  plansLoadError?: boolean;
 }) {
   const [currentLocale, setCurrentLocale] = useState<LocaleCode>("en");
-  const [pricingCycle, setPricingCycle] = useState<"monthly" | "yearly">("monthly");
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [activeIndustry, setActiveIndustry] = useState<string>("general");
 
@@ -187,24 +192,24 @@ export function PublicLandingPage({
           </div>
         </div>
 
-        {/* Stats Row */}
+        {/* Product capabilities */}
         <div className="public-container">
           <div className="public-stats-grid">
             <div className="public-stat-item">
-              <strong>35+</strong>
-              <span>{t.stats.stores}</span>
+              <strong>Retail POS</strong>
+              <span>Fast checkout and receipts</span>
             </div>
             <div className="public-stat-item">
-              <strong>4,500+</strong>
-              <span>{t.stats.products}</span>
+              <strong>Inventory</strong>
+              <span>Track stock across locations</span>
             </div>
             <div className="public-stat-item">
-              <strong>99.9%</strong>
-              <span>{t.stats.uptime}</span>
+              <strong>Barcode tools</strong>
+              <span>Scan items and print labels</span>
             </div>
             <div className="public-stat-item">
-              <strong>&lt; 50ms</strong>
-              <span>{t.stats.support}</span>
+              <strong>Online stores</strong>
+              <span>Publish products to customers</span>
             </div>
           </div>
         </div>
@@ -343,6 +348,7 @@ export function PublicLandingPage({
                 <span>80mm / 58mm / A4 Bills</span>
                 <span>Cash, Bank &amp; Wallet</span>
               </div>
+              <Link href="/features/retail-pos" className="public-feature-more">Explore retail POS →</Link>
             </div>
 
             <div className="public-bento-hero-card emerald">
@@ -354,6 +360,7 @@ export function PublicLandingPage({
                 <span>1-Click WhatsApp Order</span>
                 <span>Live Stock Sync</span>
               </div>
+              <Link href="/features/online-store" className="public-feature-more">Explore online stores →</Link>
             </div>
 
             <div className="public-bento-mini-card">
@@ -361,6 +368,7 @@ export function PublicLandingPage({
               <div>
                 <h3>{t.features.inventoryTitle}</h3>
                 <p>{t.features.inventoryDesc}</p>
+                <Link href="/features/inventory-management" className="public-feature-more">Explore inventory →</Link>
               </div>
             </div>
 
@@ -369,6 +377,7 @@ export function PublicLandingPage({
               <div>
                 <h3>{t.features.analyticsTitle}</h3>
                 <p>{t.features.analyticsDesc}</p>
+                <Link href="/features/sales-analytics" className="public-feature-more">Explore reports →</Link>
               </div>
             </div>
 
@@ -377,6 +386,7 @@ export function PublicLandingPage({
               <div>
                 <h3>{t.features.teamTitle}</h3>
                 <p>{t.features.teamDesc}</p>
+                <Link href="/features/team-management" className="public-feature-more">Explore team tools →</Link>
               </div>
             </div>
 
@@ -385,7 +395,12 @@ export function PublicLandingPage({
               <div>
                 <h3>{t.features.devicesTitle}</h3>
                 <p>{t.features.devicesDesc}</p>
+                <Link href="/features/mobile-pos" className="public-feature-more">Explore mobile POS →</Link>
               </div>
+            </div>
+            <div className="public-center-action public-tools-home-cta">
+              <p>Need to check a barcode, price, or reorder quantity? Try our free retail tools.</p>
+              <Link href="/tools" className="public-btn-secondary">Browse free shop tools →</Link>
             </div>
           </div>
         </div>
@@ -447,99 +462,8 @@ export function PublicLandingPage({
             <h2>{t.pricingSection.title}</h2>
             <p>{t.pricingSection.subtitle}</p>
 
-            <div className="public-pricing-toggle">
-              <button
-                type="button"
-                className={pricingCycle === "monthly" ? "active" : ""}
-                onClick={() => setPricingCycle("monthly")}
-              >
-                Monthly Billing
-              </button>
-              <button
-                type="button"
-                className={pricingCycle === "yearly" ? "active" : ""}
-                onClick={() => setPricingCycle("yearly")}
-              >
-                Yearly Billing <span className="discount-tag">Save 20%</span>
-              </button>
-            </div>
           </div>
-
-          <div className="public-pricing-grid">
-            {/* Free Starter */}
-            <div className="public-pricing-card">
-              <div className="pricing-card-head">
-                <h3>{t.pricingSection.free}</h3>
-                <p>Everything you need to run your first store without monthly costs.</p>
-                <div className="pricing-price">
-                  <strong>$0</strong>
-                  <span>{t.pricingSection.perMonth}</span>
-                </div>
-              </div>
-              <ul className="pricing-features">
-                <li><IconCheck size={16} /> 1 Store with POS terminal</li>
-                <li><IconCheck size={16} /> 1 Inventory location</li>
-                <li><IconCheck size={16} /> Up to 1,000 products</li>
-                <li><IconCheck size={16} /> Unlimited billing & receipts</li>
-                <li><IconCheck size={16} /> Online customer storefront</li>
-                <li><IconCheck size={16} /> Direct WhatsApp ordering</li>
-                <li><IconCheck size={16} /> Basic sales analytics</li>
-              </ul>
-              <Link href="/register" className="public-btn-secondary full-width">
-                {t.pricingSection.getStarted} Free
-              </Link>
-            </div>
-
-            {/* Growth Plan (Popular) */}
-            <div className="public-pricing-card popular">
-              <div className="popular-badge">Most Popular for Multi-Store</div>
-              <div className="pricing-card-head">
-                <h3>{t.pricingSection.growth}</h3>
-                <p>For growing retailers scaling across multiple branches.</p>
-                <div className="pricing-price">
-                  <strong>{pricingCycle === "monthly" ? "$19" : "$15"}</strong>
-                  <span>{t.pricingSection.perMonth}</span>
-                </div>
-              </div>
-              <ul className="pricing-features">
-                <li><IconCheck size={16} /> Up to 5 Stores</li>
-                <li><IconCheck size={16} /> 5 Inventory locations & warehouses</li>
-                <li><IconCheck size={16} /> Up to 15,000 products</li>
-                <li><IconCheck size={16} /> Inter-branch stock transfers</li>
-                <li><IconCheck size={16} /> Barcode scanner & label printing</li>
-                <li><IconCheck size={16} /> Granular team permissions & cashier logs</li>
-                <li><IconCheck size={16} /> Profit & loss gross margin reports</li>
-                <li><IconCheck size={16} /> Priority support</li>
-              </ul>
-              <Link href="/register" className="public-btn-primary full-width">
-                {t.pricingSection.getStarted} Growth
-              </Link>
-            </div>
-
-            {/* Business Plan */}
-            <div className="public-pricing-card">
-              <div className="pricing-card-head">
-                <h3>{t.pricingSection.business}</h3>
-                <p>Enterprise power for large chains and wholesale distributors.</p>
-                <div className="pricing-price">
-                  <strong>{pricingCycle === "monthly" ? "$49" : "$39"}</strong>
-                  <span>{t.pricingSection.perMonth}</span>
-                </div>
-              </div>
-              <ul className="pricing-features">
-                <li><IconCheck size={16} /> Unlimited Stores & branches</li>
-                <li><IconCheck size={16} /> Unlimited Inventory locations</li>
-                <li><IconCheck size={16} /> Unlimited Products & variants</li>
-                <li><IconCheck size={16} /> Custom domain support</li>
-                <li><IconCheck size={16} /> Advanced audit trails & fraud detection</li>
-                <li><IconCheck size={16} /> API integrations & bulk import/export</li>
-                <li><IconCheck size={16} /> Dedicated account manager</li>
-              </ul>
-              <Link href="/register" className="public-btn-secondary full-width">
-                {t.pricingSection.getStarted} Business
-              </Link>
-            </div>
-          </div>
+          <PublicPricingGrid plans={plans} loadError={plansLoadError} />
         </div>
       </section>
 

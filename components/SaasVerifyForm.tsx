@@ -31,7 +31,7 @@ export function SaasVerifyForm({ token }: { token: string }) {
   return (
     <main className="auth-page">
       <section className="auth-card">
-        <span className="muted">SHUMBURO COMMERCE</span>
+        <Link className="saas-auth-brand" href="/">POS for Shops</Link>
         <h1 style={{ marginTop: 10 }}>Verify your email</h1>
         <p className="muted">Confirm that you own this email address to activate the business account and its trial.</p>
         {error && <div className="notice error" role="alert">{error}</div>}

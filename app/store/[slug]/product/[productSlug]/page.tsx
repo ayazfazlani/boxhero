@@ -67,7 +67,8 @@ interface LocationData {
 
 async function getProductData(storeSlug: string, productSlug: string) {
   const sfRes = await saasQuery<{ organization_id: string; store_id: string }>(
-    `SELECT organization_id, store_id FROM storefronts WHERE slug = $1 AND published = true`,
+    `SELECT organization_id, store_id FROM storefronts
+     WHERE slug = $1 AND published = true AND public_enabled = true`,
     [storeSlug]
   );
   if (!sfRes.rowCount) return null;
@@ -87,7 +88,8 @@ async function getProductData(storeSlug: string, productSlug: string) {
               fs.logo_url, fs.banner_url
        FROM stores s
        JOIN storefronts fs ON fs.organization_id = s.organization_id AND fs.store_id = s.id
-       WHERE s.organization_id = $1 AND s.id = $2 AND fs.published = true`,
+       WHERE s.organization_id = $1 AND s.id = $2
+         AND fs.published = true AND fs.public_enabled = true`,
       [orgId, storeId]
     );
     if (!storeRes.rowCount) return null;
@@ -96,7 +98,8 @@ async function getProductData(storeSlug: string, productSlug: string) {
       `SELECT l.id, l.name, l.city, l.country_code, l.address_line
        FROM store_locations l
        JOIN storefronts fs ON fs.organization_id = l.organization_id AND fs.store_id = l.store_id
-       WHERE l.organization_id = $1 AND l.store_id = $2 AND fs.published = true
+       WHERE l.organization_id = $1 AND l.store_id = $2
+         AND fs.published = true AND fs.public_enabled = true
          AND COALESCE(fs.settings->'locationIds', '[]'::jsonb) @> to_jsonb(l.id)
        ORDER BY l.is_default DESC, l.name`,
       [orgId, storeId]
@@ -137,6 +140,11 @@ async function getProductData(storeSlug: string, productSlug: string) {
          AND v.store_id = p.store_id AND v.product_id = p.id
        WHERE p.organization_id = $1 AND p.store_id = $2
          AND p.status = 'active' AND p.public_published = true
+         AND EXISTS (
+           SELECT 1 FROM storefronts fs
+           WHERE fs.organization_id = p.organization_id AND fs.store_id = p.store_id
+             AND fs.published = true AND fs.public_enabled = true
+         )
          AND v.active = true
          AND (${isNumericId ? "p.id = $3 OR p.public_slug = $4" : "p.public_slug = $3"})
        ORDER BY v.id`,
@@ -182,6 +190,11 @@ async function getProductData(storeSlug: string, productSlug: string) {
        JOIN product_variants v ON v.product_id = p.id
        WHERE p.organization_id = $1 AND p.store_id = $2
          AND p.status = 'active' AND p.public_published = true AND p.id != $3
+         AND EXISTS (
+           SELECT 1 FROM storefronts fs
+           WHERE fs.organization_id = p.organization_id AND fs.store_id = p.store_id
+             AND fs.published = true AND fs.public_enabled = true
+         )
        GROUP BY p.id, p.name, p.public_slug, p.featured_image_url, p.category_name
        LIMIT 4`,
       [orgId, storeId, Number(firstRow.id)]

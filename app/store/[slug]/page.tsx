@@ -24,7 +24,7 @@ async function getStorefrontMetadata(slug: string) {
             fs.logo_url, fs.banner_url
      FROM storefronts fs
      JOIN stores s ON s.organization_id = fs.organization_id AND s.id = fs.store_id
-     WHERE fs.slug = $1 AND fs.published = true`,
+     WHERE fs.slug = $1 AND fs.published = true AND fs.public_enabled = true`,
     [slug]
   );
   return res.rows[0] || null;
@@ -72,27 +72,24 @@ export default async function PublicStorePage({ params }: PageProps) {
   if (!slug) notFound();
 
   const store = await getStorefrontMetadata(slug);
+  if (!store) notFound();
   const appUrl = getSiteUrl();
 
-  const jsonLd = store
-    ? {
-        "@context": "https://schema.org",
-        "@type": "Store",
-        name: store.name,
-        description: store.description || undefined,
-        image: store.logo_url || store.banner_url || undefined,
-        url: `${appUrl}/store/${slug}`,
-      }
-    : null;
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Store",
+    name: store.name,
+    description: store.description || undefined,
+    image: store.logo_url || store.banner_url || undefined,
+    url: `${appUrl}/store/${slug}`,
+  };
 
   return (
     <>
-      {jsonLd && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        />
-      )}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <PublicStorefront slug={slug} />
     </>
   );

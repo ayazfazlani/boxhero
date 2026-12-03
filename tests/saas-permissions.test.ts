@@ -13,6 +13,7 @@ const user: SaasUser = {
     slug: "example",
     business_category: "general_retail",
     default_currency: "USD",
+    brand_logo_url: null,
     plan: "starter",
     subscription_status: "active",
     trial_ends_at: null,
