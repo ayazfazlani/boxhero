@@ -38,6 +38,7 @@ const links: Array<{
     { href: "/app/summary", title: "Summary", icon: "◫", permission: "inventory.read" },
     { href: "/app/stores", title: "Stores", icon: "⌖", permission: "stores.manage" },
     { href: "/app/team", title: "Team & roles", icon: "♙", permission: "team.manage", organizationPermission: true },
+    { href: "/app/billing", title: "Plans & billing", icon: "＄", permission: "billing.manage", organizationPermission: true },
     { href: "/app/settings", title: "Settings", icon: "⚙", permission: "stores.manage", organizationPermission: true },
   ];
 

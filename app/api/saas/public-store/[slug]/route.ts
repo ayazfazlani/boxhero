@@ -62,7 +62,8 @@ export async function GET(
                   COALESCE(s.settings->>'whatsapp', '') AS whatsapp_phone,
                   fs.slug AS storefront_slug,
                   fs.description, fs.seo_title, fs.seo_description,
-                  fs.logo_url, fs.banner_url
+                  fs.logo_url, fs.banner_url,
+                  fs.settings->'socialLinks' AS social_links
            FROM stores s
            JOIN storefronts fs ON fs.organization_id = s.organization_id
              AND fs.store_id = s.id

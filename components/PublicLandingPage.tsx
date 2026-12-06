@@ -116,7 +116,7 @@ export function PublicLandingPage({
     },
     {
       q: "Does it support receipt thermal printers and cash drawers?",
-      a: "Yes! You can print to standard 80mm and 58mm thermal receipt printers (such as Epson, Xprinter, Star Micronics) via USB, network, or Bluetooth. Connected cash drawers kick open automatically when a sale is completed.",
+      a: "Bills print through your device's browser print dialog. Compatible 58mm, 76mm, 80mm, custom-width thermal, A4, A5, and US Letter formats are available. USB, network, or Bluetooth printers can be used when installed and supported by your device's print service; pair Bluetooth printers and select the matching paper size in the system dialog. Direct Bluetooth pairing and automatic cash-drawer control are not currently supported.",
     },
     {
       q: "Does POS for Shops work on mobile phones and tablets?",
@@ -232,7 +232,7 @@ export function PublicLandingPage({
                 icon: <IconCart size={18} />,
                 headline: "Fast counter checkout for grocery, marts & everyday retail",
                 desc: "Ring up hundreds of SKUs per shift with USB/Bluetooth barcode scanning, instant cash/mobile wallet/bank transfer billing, and multi-register stock control.",
-                bullets: ["80mm & 58mm thermal bill printing", "Cash, Card, Bank & Mobile Wallet checkout", "Real-time low stock alerts per branch"],
+                bullets: ["58mm, 76mm, 80mm & custom thermal bill printing", "A4, A5 & US Letter invoices", "Browser print dialog for supported USB, network & Bluetooth printers"],
                 href: "/stores?category=general_retail",
                 cta: "Explore general stores",
               },

@@ -64,6 +64,7 @@ export async function GET(request: Request) {
                   ) THEN v.barcode ELSE NULL END AS barcode,
                   v.options, v.price, v.cost, v.currency,
                   p.id AS product_id, p.name AS product_name,
+                  p.featured_image_url,
                   p.category_name,
                   COALESCE(SUM(ib.quantity), 0) AS quantity,
                   COALESCE(jsonb_agg(jsonb_build_object(
@@ -425,35 +426,27 @@ export async function POST(request: Request) {
               }
             }
 
-            for (const item of items) {
-              const delta = batchKind === "sale" ? -item.quantity : item.quantity;
-              const balance = await saasQuery<{ quantity: string }>(
-                `INSERT INTO inventory_balances(
-                   organization_id, store_id, location_id, variant_id, quantity
-                 ) VALUES ($1, $2, $3, $4, $5::numeric)
-                 ON CONFLICT (organization_id, store_id, location_id, variant_id)
-                 DO UPDATE SET quantity = inventory_balances.quantity + EXCLUDED.quantity,
-                               updated_at = now()
-                 RETURNING quantity`,
-                [user.organization.id, storeId, locationId, item.variantId, delta]
-              );
-              await saasQuery(
-                `INSERT INTO inventory_movements(
-                   organization_id, store_id, location_id, variant_id, actor_user_id,
-                   movement_type, quantity_delta, reference_type
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8)`,
-                [
-                  user.organization.id,
-                  storeId,
-                  locationId,
-                  item.variantId,
-                  user.id,
-                  batchKind,
-                  delta,
-                  batchKind === "sale" ? "manual_batch_issue" : "manual_batch_receipt",
-                ]
-              );
-              quantityByVariant.set(item.variantId, Number(balance.rows[0].quantity));
+            if (batchKind === "receipt") {
+              for (const item of items) {
+                const balance = await saasQuery<{ quantity: string }>(
+                  `INSERT INTO inventory_balances(
+                     organization_id, store_id, location_id, variant_id, quantity
+                   ) VALUES ($1, $2, $3, $4, $5::numeric)
+                   ON CONFLICT (organization_id, store_id, location_id, variant_id)
+                   DO UPDATE SET quantity = inventory_balances.quantity + EXCLUDED.quantity,
+                                 updated_at = now()
+                   RETURNING quantity`,
+                  [user.organization.id, storeId, locationId, item.variantId, item.quantity]
+                );
+                await saasQuery(
+                  `INSERT INTO inventory_movements(
+                     organization_id, store_id, location_id, variant_id, actor_user_id,
+                     movement_type, quantity_delta, reference_type
+                   ) VALUES ($1, $2, $3, $4, $5, 'receipt', $6::numeric, 'manual_batch_receipt')`,
+                  [user.organization.id, storeId, locationId, item.variantId, user.id, item.quantity]
+                );
+                quantityByVariant.set(item.variantId, Number(balance.rows[0].quantity));
+              }
             }
 
             let receipt: Record<string, unknown> | null = null;
@@ -551,6 +544,30 @@ export async function POST(request: Request) {
                     line.lineTotal,
                   ]
                 );
+              }
+              for (const line of receiptItems) {
+                const balance = await saasQuery<{ quantity: string }>(
+                  `UPDATE inventory_balances
+                   SET quantity = quantity - $5::numeric, updated_at = now()
+                   WHERE organization_id = $1 AND store_id = $2 AND location_id = $3
+                     AND variant_id = $4 AND quantity >= $5::numeric
+                   RETURNING quantity`,
+                  [user.organization.id, storeId, locationId, line.variantId, line.quantity]
+                );
+                if (!balance.rowCount) {
+                  throw new InventoryRequestError(
+                    "There is not enough stock at this location for one or more selected products.",
+                    409
+                  );
+                }
+                await saasQuery(
+                  `INSERT INTO inventory_movements(
+                     organization_id, store_id, location_id, variant_id, actor_user_id,
+                     movement_type, quantity_delta, reference_type
+                   ) VALUES ($1, $2, $3, $4, $5, 'sale', $6::numeric, 'manual_batch_issue')`,
+                  [user.organization.id, storeId, locationId, line.variantId, user.id, -line.quantity]
+                );
+                quantityByVariant.set(line.variantId, Number(balance.rows[0].quantity));
               }
               receipt = {
                 orderId,

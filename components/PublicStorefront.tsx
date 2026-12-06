@@ -64,6 +64,7 @@ export interface PublicStoreData {
     seo_description: string | null;
     logo_url: string | null;
     banner_url: string | null;
+    social_links?: Record<string, string> | null;
   };
   locations: PublicLocation[];
   products: PublicVariant[];
@@ -302,6 +303,27 @@ export function PublicStorefront({ slug }: { slug: string }) {
 
   const { store, locations } = data;
   const currency = store.default_currency || "PKR";
+  const socialLinkLabels: Record<string, string> = {
+    website: "Website",
+    instagram: "Instagram",
+    facebook: "Facebook",
+    tiktok: "TikTok",
+    youtube: "YouTube",
+    x: "X",
+    linkedin: "LinkedIn",
+    pinterest: "Pinterest",
+    snapchat: "Snapchat",
+  };
+  const socialLinks = Object.entries(store.social_links ?? {}).flatMap(([network, url]) => {
+    if (!socialLinkLabels[network] || typeof url !== "string") return [];
+    try {
+      const parsedUrl = new URL(url);
+      if (!["http:", "https:"].includes(parsedUrl.protocol)) return [];
+      return [{ network, label: socialLinkLabels[network], url: parsedUrl.toString() }];
+    } catch {
+      return [];
+    }
+  });
 
   // JSON-LD LocalBusiness Schema
   const storeSchema = {
@@ -399,6 +421,15 @@ export function PublicStorefront({ slug }: { slug: string }) {
                 className="storefront-description"
                 dangerouslySetInnerHTML={{ __html: store.description }}
               />
+            )}
+            {socialLinks.length > 0 && (
+              <nav className="storefront-social-links" aria-label="Store website and social media">
+                {socialLinks.map((link) => (
+                  <a key={link.network} href={link.url} target="_blank" rel="noopener noreferrer">
+                    {link.label}
+                  </a>
+                ))}
+              </nav>
             )}
           </div>
         </div>

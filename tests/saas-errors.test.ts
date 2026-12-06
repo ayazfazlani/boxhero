@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { saasDatabaseSetupError } from "@/lib/saas-errors";
+import {
+  isSaasDatabaseConnectionError,
+  saasDatabaseSetupError,
+} from "@/lib/saas-errors";
 
 test("signup reports when the SaaS database URL is not configured", () => {
   const error = new Error(
@@ -15,6 +18,19 @@ test("signup explains when the configured database or migrations are unavailable
     const error = Object.assign(new Error("database connection failed"), { code });
     assert.match(saasDatabaseSetupError(error) ?? "", /Account not created/);
   }
+});
+
+test("signup recognizes PostgreSQL connection failures wrapped in AggregateError", () => {
+  const error = new AggregateError([
+    Object.assign(new Error("connect failed"), { code: "ECONNREFUSED" }),
+    Object.assign(new Error("connect failed"), { code: "ETIMEDOUT" }),
+  ]);
+  assert.match(saasDatabaseSetupError(error) ?? "", /SAAS_DATABASE_URL/);
+  assert.equal(isSaasDatabaseConnectionError(error), true);
+});
+
+test("database connection classification excludes unrelated errors", () => {
+  assert.equal(isSaasDatabaseConnectionError(new Error("invalid input")), false);
 });
 
 test("unrelated server failures do not get misreported as database setup issues", () => {

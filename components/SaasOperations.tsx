@@ -18,6 +18,7 @@ type Variant = {
   currency: string;
   product_id: string;
   product_name: string;
+  featured_image_url: string | null;
   category_name: string | null;
   quantity: string;
   stock_by_location: Array<{ locationId: number; locationName: string; quantity: string }>;
@@ -160,6 +161,8 @@ export function SaasOperations({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [selectedMovementId, setSelectedMovementId] = useState("");
   const [receipt, setReceipt] = useState<POSReceiptData | null>(null);
+  const [adjustImageUploading, setAdjustImageUploading] = useState(false);
+  const [adjustImageError, setAdjustImageError] = useState("");
 
   // Checkout modal state
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -168,7 +171,7 @@ export function SaasOperations({
   const [coDiscountType, setCoDiscountType] = useState<"percent" | "fixed">("percent");
   const [coDiscountValue, setCoDiscountValue] = useState("");
   const [coTaxRate, setCoTaxRate] = useState("0");
-  const [coPaymentMethod, setCoPaymentMethod] = useState<"cash" | "card" | "bank_transfer" | "mobile_wallet" | "credit">("cash");
+  const [coPaymentMethod, setCoPaymentMethod] = useState<"cash" | "card" | "online" | "credit">("cash");
   const [coPaidAmount, setCoPaidAmount] = useState("");
   const [coNotes, setCoNotes] = useState("");
 
@@ -437,16 +440,36 @@ export function SaasOperations({
     let active = true;
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let scannerControls: { stop: () => void } | null = null;
     const startCamera = async () => {
       if (!data?.barcodeScanningEnabled) {
         setCameraError("Barcode scanning is not included in your active plan.");
         return;
       }
-      if (!window.BarcodeDetector) {
-        setCameraError("Camera scanning is not supported by this browser. You can use a USB or Bluetooth barcode scanner in the scan field.");
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError("Camera access is not available in this browser. You can use a USB or Bluetooth barcode scanner in the scan field.");
         return;
       }
       try {
+        if (!window.BarcodeDetector) {
+          const { BrowserMultiFormatReader } = await import("@zxing/browser");
+          if (!active) return;
+          const video = videoRef.current;
+          if (!video) throw new Error("The camera preview could not be started.");
+          scannerControls = await new BrowserMultiFormatReader().decodeFromVideoDevice(
+            undefined,
+            video,
+            (result, _error, controls) => {
+              if (!active || !result) return;
+              if (handleBarcodeScan(result.getText())) {
+                controls.stop();
+                setScannerOpen(false);
+              }
+            },
+          );
+          if (!active) scannerControls.stop();
+          return;
+        }
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } } });
         if (!active) {
           stream.getTracks().forEach((track) => track.stop());
@@ -485,6 +508,7 @@ export function SaasOperations({
     return () => {
       active = false;
       if (timer) clearTimeout(timer);
+      scannerControls?.stop();
       stream?.getTracks().forEach((track) => track.stop());
       if (videoRef.current) videoRef.current.srcObject = null;
     };
@@ -567,6 +591,21 @@ export function SaasOperations({
     } finally {
       setBusy(false);
     }
+  }
+
+  function openCheckout() {
+    setFormError("");
+    setNotice("");
+    if (!selectedIssueItems.length || selectedIssueItems.some(({ variant, quantity: selectedQuantity }) =>
+      selectedQuantity < 1 ||
+      selectedQuantity > Number(variant.stock_by_location.find((balance) =>
+        String(balance.locationId) === locationId
+      )?.quantity ?? 0)
+    )) {
+      setFormError("Select valid quantities that are available at this location before creating a bill.");
+      return;
+    }
+    setCheckoutOpen(true);
   }
 
   async function submitStockOut() {
@@ -675,6 +714,47 @@ export function SaasOperations({
       setInvoices(rows);
     } finally {
       setInvoicesLoading(false);
+    }
+  }
+
+  async function updateAdjustProductImage(file: File | null) {
+    if (!file || !selectedAdjustVariant) return;
+    setAdjustImageUploading(true);
+    setAdjustImageError("");
+    try {
+      const form = new FormData();
+      form.set("storeId", storeId);
+      form.set("file", file);
+      const uploadResponse = await fetch("/api/saas/upload", { method: "POST", body: form });
+      const uploadResult = await uploadResponse.json();
+      if (!uploadResponse.ok) throw new Error(uploadResult.error || "Could not upload product image.");
+      if (typeof uploadResult.url !== "string") throw new Error("The image upload returned an invalid URL.");
+
+      const response = await fetch("/api/saas/catalog", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "product.image.update",
+          storeId: Number(storeId),
+          productId: Number(selectedAdjustVariant.product_id),
+          featuredImageUrl: uploadResult.url,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update product image.");
+      setData((current) => current ? {
+        ...current,
+        variants: current.variants.map((variant) =>
+          variant.product_id === selectedAdjustVariant.product_id
+            ? { ...variant, featured_image_url: uploadResult.url }
+            : variant
+        ),
+      } : current);
+      setNotice("Product image updated.");
+    } catch (error) {
+      setAdjustImageError(error instanceof Error ? error.message : "Could not update product image.");
+    } finally {
+      setAdjustImageUploading(false);
     }
   }
 
@@ -852,11 +932,11 @@ export function SaasOperations({
                           String(balance.locationId) === locationId
                         )?.quantity ?? 0)
                       )}
-                      onClick={() => void submitStockOut()}
+                      onClick={openCheckout}
                     >
                       {busy
                         ? "Processing…"
-                        : `Issue ${selectedIssueItems.length} item${selectedIssueItems.length === 1 ? "" : "s"} (${totalIssueUnits} units)`}
+                        : `Review bill · ${currencyLabel(checkoutTotal, currency)}`}
                     </button>
                   )}
                 </div>
@@ -1033,9 +1113,9 @@ export function SaasOperations({
                               String(balance.locationId) === locationId
                             )?.quantity ?? 0)
                           )}
-                          onClick={() => void submitStockOut()}
+                          onClick={openCheckout}
                         >
-                          {busy ? "Processing…" : "Issue stock"}
+                          {busy ? "Processing…" : `Review bill · ${currencyLabel(checkoutTotal, currency)}`}
                         </button>
                       )}
                     </div>
@@ -1407,6 +1487,28 @@ export function SaasOperations({
                       <strong>{selectedAdjustVariant.product_name}</strong>
                       <small>{selectedAdjustVariant.sku || displayOptions(selectedAdjustVariant.options) || "Default variant"}</small>
                     </div>
+                    <div className="saas-adjust-image">
+                      {selectedAdjustVariant.featured_image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={selectedAdjustVariant.featured_image_url} alt={selectedAdjustVariant.product_name} />
+                      ) : (
+                        <span className="saas-adjust-image-placeholder">{selectedAdjustVariant.product_name.slice(0, 1).toUpperCase()}</span>
+                      )}
+                      <label>
+                        Product image
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                          disabled={adjustImageUploading}
+                          onChange={(event) => {
+                            void updateAdjustProductImage(event.target.files?.[0] ?? null);
+                            event.target.value = "";
+                          }}
+                        />
+                      </label>
+                      {adjustImageUploading && <small>Uploading image…</small>}
+                      {adjustImageError && <small className="form-error" role="alert">{adjustImageError}</small>}
+                    </div>
                     <label>Location
                       <select required value={locationId} onChange={(event) => setLocationId(event.target.value)}>
                         {data.locations.map((location) => (
@@ -1710,6 +1812,53 @@ export function SaasOperations({
             </section>
           )}
         </>
+      )}
+      {checkoutOpen && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !busy) setCheckoutOpen(false);
+        }}>
+          <section className="modal-card saas-checkout-modal" role="dialog" aria-modal="true" aria-labelledby="saas-checkout-title">
+            <header>
+              <h2 id="saas-checkout-title">Review bill before stock out</h2>
+              <button type="button" className="icon-button" disabled={busy} onClick={() => setCheckoutOpen(false)} aria-label="Close bill">×</button>
+            </header>
+            <form onSubmit={(event) => { event.preventDefault(); void submitStockOut(); }}>
+              <div className="saas-checkout-lines">
+                {selectedIssueItems.map(({ variant, quantity: itemQuantity }) => (
+                  <div className="saas-checkout-line" key={variant.variant_id}>
+                    <span><strong>{variant.product_name}</strong><small>{itemQuantity} × {currencyLabel(variant.price, currency)}</small></span>
+                    <strong>{currencyLabel(Number(variant.price) * itemQuantity, currency)}</strong>
+                  </div>
+                ))}
+              </div>
+              <div className="saas-checkout-fields">
+                <label>Customer name<input maxLength={120} value={coCustomerName} onChange={(event) => setCoCustomerName(event.target.value)} /></label>
+                <label>Customer phone<input maxLength={40} value={coCustomerPhone} onChange={(event) => setCoCustomerPhone(event.target.value)} /></label>
+                <label>Discount type<select value={coDiscountType} onChange={(event) => setCoDiscountType(event.target.value as "percent" | "fixed")}><option value="percent">Percent</option><option value="fixed">Fixed amount</option></select></label>
+                <label>Discount {coDiscountType === "percent" ? "(%)" : `(${currency})`}<input type="number" min="0" max={coDiscountType === "percent" ? 100 : undefined} step="0.01" value={coDiscountValue} onChange={(event) => setCoDiscountValue(event.target.value)} /></label>
+                <label>Tax rate (%)<input type="number" min="0" max="100" step="0.01" value={coTaxRate} onChange={(event) => setCoTaxRate(event.target.value)} /></label>
+                <label>Payment method<select value={coPaymentMethod} onChange={(event) => setCoPaymentMethod(event.target.value as typeof coPaymentMethod)}><option value="cash">Cash</option><option value="card">Card</option><option value="online">Online</option><option value="credit">Credit</option></select></label>
+                <label>Amount paid ({currency})<input type="number" min="0" step="0.01" disabled={coPaymentMethod === "credit"} value={coPaymentMethod === "credit" ? 0 : coPaidAmount} placeholder={checkoutTotal.toFixed(2)} onChange={(event) => setCoPaidAmount(event.target.value)} /></label>
+                <label className="saas-checkout-notes">Notes<input maxLength={400} value={coNotes} onChange={(event) => setCoNotes(event.target.value)} /></label>
+              </div>
+              <dl className="saas-checkout-totals">
+                <div><dt>Subtotal</dt><dd>{currencyLabel(checkoutSubtotal, currency)}</dd></div>
+                <div><dt>Discount</dt><dd>−{currencyLabel(checkoutDiscountAmt, currency)}</dd></div>
+                <div><dt>Tax</dt><dd>{currencyLabel(checkoutTaxAmt, currency)}</dd></div>
+                <div className="saas-checkout-total"><dt>Total</dt><dd>{currencyLabel(checkoutTotal, currency)}</dd></div>
+                <div><dt>Amount due</dt><dd>{currencyLabel(Math.max(0, checkoutTotal - checkoutPaid), currency)}</dd></div>
+                <div><dt>Change</dt><dd>{currencyLabel(checkoutChange, currency)}</dd></div>
+              </dl>
+              {formError && <p className="notice error" role="alert">{formError}</p>}
+              <div className="modal-actions">
+                <button type="button" className="button" disabled={busy} onClick={() => setCheckoutOpen(false)}>Cancel</button>
+                <button type="submit" className="button primary" disabled={busy || !selectedIssueItems.length}>
+                  {busy ? "Creating bill…" : `Create bill & issue stock · ${currencyLabel(checkoutTotal, currency)}`}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
       <POSReceipt
         receipt={receipt}

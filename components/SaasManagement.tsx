@@ -18,6 +18,17 @@ type Location = {
   timezone: string;
   isDefault: boolean;
 };
+type StoreSocialLinks = {
+  website: string;
+  instagram: string;
+  facebook: string;
+  tiktok: string;
+  youtube: string;
+  x: string;
+  linkedin: string;
+  pinterest: string;
+  snapchat: string;
+};
 type Store = {
   id: string | number;
   name: string;
@@ -37,7 +48,7 @@ type Store = {
     seoDescription: string | null;
     logoUrl: string | null;
     bannerUrl: string | null;
-    settings: { locationIds?: Array<string | number> };
+    settings: { locationIds?: Array<string | number>; socialLinks?: Partial<StoreSocialLinks> };
   } | null;
   locations: Location[];
 };
@@ -103,7 +114,15 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
   const [locationForm, setLocationForm] = useState(blankLocation());
   const [newLocationForm, setNewLocationForm] = useState(() => ({ ...blankLocation(), name: "" }));
   const [editingLocationId, setEditingLocationId] = useState("");
-  const [memberForm, setMemberForm] = useState({ email: "", storeId: String(user.stores[0]?.id ?? ""), roleId: "" });
+  const [memberForm, setMemberForm] = useState({
+    email: "",
+    storeId: String(user.stores[0]?.id ?? ""),
+    storeIds: [] as string[],
+    roleId: "",
+  });
+  const [memberAssignmentSelections, setMemberAssignmentSelections] = useState<
+    Record<string, { storeId: string; roleId: string }>
+  >({});
   const [roleForm, setRoleForm] = useState({ name: "", description: "", permissions: [] as string[] });
   const [editingRoleId, setEditingRoleId] = useState("");
   const [organizationForm, setOrganizationForm] = useState({
@@ -116,7 +135,12 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
   const [storefrontForm, setStorefrontForm] = useState({
     slug: "", published: false, locationIds: [] as string[],
     name: "", description: "", seoTitle: "", seoDescription: "", logoUrl: "", bannerUrl: "",
+    socialLinks: {
+      website: "", instagram: "", facebook: "", tiktok: "", youtube: "",
+      x: "", linkedin: "", pinterest: "", snapchat: "",
+    } satisfies StoreSocialLinks,
   });
+  const [storefrontImageUploading, setStorefrontImageUploading] = useState<"logo" | "banner" | null>(null);
   const [storeProducts, setStoreProducts] = useState<StoreProductItem[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [productSearch, setProductSearch] = useState("");
@@ -142,7 +166,23 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
     (storeLimit === undefined || data.stores.length >= storeLimit);
   const locationLimitReached = data !== null && canManageOrganization && locationLimit !== null &&
     (locationLimit === undefined || data.stores.reduce((total, store) => total + store.locations.length, 0) >= locationLimit);
-  const activeMemberCount = data?.members.filter((member) => member.status === "active").length ?? 0;
+  const activeMemberCount = data?.members.filter((member) =>
+    member.status === "active" || member.status === "invited"
+  ).length ?? 0;
+  const roleOptionsForStores = (storeIds: number[]) => data?.roles.filter((role) =>
+    role.name.toLowerCase() !== "owner" &&
+    role.permissions.every((permission) =>
+      user.organizationPermissions.includes(permission) ||
+      (storeIds.length > 0 && storeIds.every((storeId) =>
+        user.stores.some((store) => store.id === storeId && store.permissions.includes(permission))
+      ))
+    )
+  ) ?? [];
+  const assignableRoles = roleOptionsForStores([]);
+  const memberRoleStoreIds = memberForm.storeIds.length
+    ? memberForm.storeIds.map(Number)
+    : memberForm.storeId ? [Number(memberForm.storeId)] : [];
+  const memberAssignableRoles = roleOptionsForStores(memberRoleStoreIds);
   const memberLimitReached = memberLimit !== null &&
     (memberLimit === undefined || activeMemberCount >= memberLimit);
   const categoryLabel = (category: string) => categories.find(([key]) => key === category)?.[1] ?? category;
@@ -347,16 +387,53 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
       seoDescription: selectedStore.storefront?.seoDescription ?? "",
       logoUrl: selectedStore.storefront?.logoUrl ?? "",
       bannerUrl: selectedStore.storefront?.bannerUrl ?? "",
+      socialLinks: {
+        website: selectedStore.storefront?.settings.socialLinks?.website ?? "",
+        instagram: selectedStore.storefront?.settings.socialLinks?.instagram ?? "",
+        facebook: selectedStore.storefront?.settings.socialLinks?.facebook ?? "",
+        tiktok: selectedStore.storefront?.settings.socialLinks?.tiktok ?? "",
+        youtube: selectedStore.storefront?.settings.socialLinks?.youtube ?? "",
+        x: selectedStore.storefront?.settings.socialLinks?.x ?? "",
+        linkedin: selectedStore.storefront?.settings.socialLinks?.linkedin ?? "",
+        pinterest: selectedStore.storefront?.settings.socialLinks?.pinterest ?? "",
+        snapchat: selectedStore.storefront?.settings.socialLinks?.snapchat ?? "",
+      },
       locationIds: (selectedStore.storefront?.settings.locationIds ?? selectedStore.locations.map((location) => location.id))
         .map(String),
     });
   }, [selectedStore]);
 
-  useEffect(() => {
-    if (data?.roles[0] && !memberForm.roleId) {
-      setMemberForm((current) => ({ ...current, roleId: String(data.roles[0].id) }));
+  async function uploadStorefrontImage(file: File | undefined, imageType: "logo" | "banner") {
+    if (!file || !selectedStore) return;
+    setStorefrontImageUploading(imageType);
+    setError("");
+    setNotice("");
+    try {
+      const form = new FormData();
+      form.set("storeId", String(selectedStore.id));
+      form.set("purpose", "storefront");
+      form.set("file", file);
+      const response = await fetch("/api/saas/upload", { method: "POST", body: form });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Could not upload the storefront ${imageType}.`);
+      if (typeof result.url !== "string") throw new Error("The image upload returned an invalid URL.");
+      setStorefrontForm((current) => ({
+        ...current,
+        [imageType === "logo" ? "logoUrl" : "bannerUrl"]: result.url,
+      }));
+      setNotice(`Store ${imageType} uploaded. Save the storefront to publish this change.`);
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : `Could not upload the storefront ${imageType}.`);
+    } finally {
+      setStorefrontImageUploading(null);
     }
-  }, [data?.roles, memberForm.roleId]);
+  }
+
+  useEffect(() => {
+    if (memberAssignableRoles[0] && !memberAssignableRoles.some((role) => String(role.id) === memberForm.roleId)) {
+      setMemberForm((current) => ({ ...current, roleId: String(memberAssignableRoles[0].id) }));
+    }
+  }, [memberAssignableRoles, memberForm.roleId]);
 
   async function submitAction(event: FormEvent<HTMLFormElement>, payload: Record<string, unknown>) {
     event.preventDefault();
@@ -371,12 +448,104 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not save these settings.");
-      setNotice(result.message || "Changes saved.");
+      const developmentCredentials = result.developmentCredentials;
+      setNotice(
+        developmentCredentials &&
+        typeof developmentCredentials.email === "string" &&
+        typeof developmentCredentials.password === "string"
+          ? `${result.message} Sign in with ${developmentCredentials.email} and temporary password ${developmentCredentials.password}.`
+          : result.message || "Changes saved."
+      );
       if (payload.action === "location.create") setNewLocationForm({ ...blankLocation(), name: "" });
       if (payload.action === "location.update") setEditingLocationId("");
       await loadData();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not save these settings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runTeamAction(
+    action: "team.suspend" | "team.reactivate" | "team.delete" | "team.password-reset",
+    member: Member
+  ) {
+    const prompts: Record<typeof action, string> = {
+      "team.suspend": `Suspend access for ${member.name}?`,
+      "team.reactivate": `Reactivate ${member.name}'s access?`,
+      "team.delete": `Remove ${member.name} from this organization? Their account and access to other organizations will remain.`,
+      "team.password-reset": `Send a password reset link to ${member.email}?`,
+    };
+    if (!window.confirm(prompts[action])) return;
+
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const defaultStore = data?.stores.find((store) => store.status === "active" &&
+        (user.organizationPermissions.includes("stores.manage") ||
+          user.stores.some((accessible) => accessible.id === store.id)) &&
+        roleOptionsForStores([Number(store.id)]).length > 0);
+      const defaultStoreRoles = defaultStore ? roleOptionsForStores([Number(defaultStore.id)]) : [];
+      const defaultRole = defaultStoreRoles.find((role) => role.name.toLowerCase() === "viewer") ??
+        defaultStoreRoles[0];
+      const response = await fetch("/api/saas/manage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action,
+          userId: member.id,
+          ...(action === "team.reactivate" && defaultStore && defaultRole
+            ? { storeId: defaultStore.id, roleId: defaultRole.id }
+            : {}),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update this team member.");
+      setNotice(result.message || "Team member updated.");
+      await loadData();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not update this team member.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function assignStoreToMember(
+    event: FormEvent<HTMLFormElement>,
+    member: Member
+  ) {
+    event.preventDefault();
+    const selection = memberAssignmentSelections[String(member.id)];
+    if (!selection?.storeId || !selection.roleId) {
+      setError("Choose a store and role to assign.");
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/saas/manage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "team.assign-store",
+          userId: member.id,
+          storeId: selection.storeId,
+          roleId: selection.roleId,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not assign this store.");
+      setNotice(result.message || "Store assigned.");
+      setMemberAssignmentSelections((current) => ({
+        ...current,
+        [String(member.id)]: { ...selection, storeId: "" },
+      }));
+      await loadData();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not assign this store.");
     } finally {
       setBusy(false);
     }
@@ -390,7 +559,9 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
   }
 
   const memberCountLabel = useMemo(() => {
-    const active = data?.members.filter((member) => member.status === "active").length ?? 0;
+    const active = data?.members.filter((member) =>
+      member.status === "active" || member.status === "invited"
+    ).length ?? 0;
     const limit = data?.limits.members;
     return `${active}${limit === null || limit === undefined ? "" : ` / ${limit}`}`;
   }, [data?.limits.members, data?.members]);
@@ -529,12 +700,43 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                             <label>Public store address / slug<input required maxLength={60} pattern="[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*" value={storefrontForm.slug} onChange={(event) => setStorefrontForm({ ...storefrontForm, slug: event.target.value.toLowerCase() })} /></label>
                             <div className="form-grid">
                               <label>Store name<input required maxLength={120} value={storefrontForm.name} onChange={(event) => setStorefrontForm({ ...storefrontForm, name: event.target.value })} /></label>
-                              <label>Logo URL<input type="url" maxLength={1000} value={storefrontForm.logoUrl} onChange={(event) => setStorefrontForm({ ...storefrontForm, logoUrl: event.target.value })} placeholder="https://..." /></label>
-                              <label>Banner URL<input type="url" maxLength={1000} value={storefrontForm.bannerUrl} onChange={(event) => setStorefrontForm({ ...storefrontForm, bannerUrl: event.target.value })} placeholder="https://..." /></label>
+                              <label className="saas-image-upload">Store logo
+                                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={storefrontImageUploading !== null} onChange={(event) => void uploadStorefrontImage(event.target.files?.[0], "logo")} />
+                                <small>Upload a JPEG, PNG, WebP, GIF, or AVIF image (up to 8 MB).</small>
+                                {storefrontForm.logoUrl && <img className="saas-storefront-image-preview" src={storefrontForm.logoUrl} alt="Store logo preview" />}
+                              </label>
+                              <label className="saas-image-upload">Store banner
+                                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={storefrontImageUploading !== null} onChange={(event) => void uploadStorefrontImage(event.target.files?.[0], "banner")} />
+                                <small>Upload a JPEG, PNG, WebP, GIF, or AVIF image (up to 8 MB).</small>
+                                {storefrontForm.bannerUrl && <img className="saas-storefront-image-preview" src={storefrontForm.bannerUrl} alt="Store banner preview" />}
+                              </label>
                               <label>SEO title<input maxLength={70} value={storefrontForm.seoTitle} onChange={(event) => setStorefrontForm({ ...storefrontForm, seoTitle: event.target.value })} /></label>
                             </div>
                             <label>Store description<textarea rows={4} maxLength={10000} value={storefrontForm.description} onChange={(event) => setStorefrontForm({ ...storefrontForm, description: event.target.value })} placeholder="Rich HTML store description..." /></label>
                             <label>SEO description<textarea rows={3} maxLength={160} value={storefrontForm.seoDescription} onChange={(event) => setStorefrontForm({ ...storefrontForm, seoDescription: event.target.value })} /></label>
+                            <fieldset className="saas-storefront-social-fields">
+                              <legend>Website & social links (optional)</legend>
+                              <div className="form-grid">
+                                {([
+                                  ["website", "Website"], ["instagram", "Instagram"], ["facebook", "Facebook"],
+                                  ["tiktok", "TikTok"], ["youtube", "YouTube"], ["x", "X"],
+                                  ["linkedin", "LinkedIn"], ["pinterest", "Pinterest"], ["snapchat", "Snapchat"],
+                                ] as const).map(([key, label]) => (
+                                  <label key={key}>{label}
+                                    <input
+                                      type="url"
+                                      maxLength={1000}
+                                      placeholder="https://"
+                                      value={storefrontForm.socialLinks[key]}
+                                      onChange={(event) => setStorefrontForm((current) => ({
+                                        ...current,
+                                        socialLinks: { ...current.socialLinks, [key]: event.target.value },
+                                      }))}
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            </fieldset>
                             <fieldset className="saas-public-store-locations">
                               <legend>Public locations</legend>
                               {!selectedStore.locations.length ? <span>Add a store location before setting up public locations.</span> : selectedStore.locations.map((location) => (
@@ -554,7 +756,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                               ))}
                             </fieldset>
                             <label className="saas-admin-checkbox"><input type="checkbox" checked={storefrontForm.published} onChange={(event) => setStorefrontForm({ ...storefrontForm, published: event.target.checked })} />Mark storefront as published</label>
-                            <button className="button primary" disabled={busy || !selectedStore.locations.length}>{busy ? "Saving…" : selectedStore.storefront ? "Save public store" : "Create public store"}</button>
+                            <button className="button primary" disabled={busy || storefrontImageUploading !== null || !selectedStore.locations.length}>{storefrontImageUploading ? "Uploading image…" : busy ? "Saving…" : selectedStore.storefront ? "Save public store" : "Create public store"}</button>
                           </form>
                           {selectedStore.storefront?.published && (
                             <p className="saas-public-store-note">
@@ -827,76 +1029,178 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
               {canManageTeam ? (
                 <>
                   <section className="saas-card">
-                    <div className="saas-section-heading"><div><span className="muted">TEAM MEMBERS</span><h2>{memberCountLabel} active members</h2></div></div>
+                    <div className="saas-section-heading"><div><span className="muted">TEAM MEMBERS</span><h2>{memberCountLabel} members, including invitations</h2></div></div>
                     <div className="saas-table-wrap"><table className="saas-table">
                       <thead><tr><th>Member</th><th>Status</th><th>Store access and role</th><th>Action</th></tr></thead>
                       <tbody>{data.members.map((member) => (
                         <tr key={member.id}>
                           <td>{member.name}<small>{member.email}</small></td>
-                          <td>{member.status}</td>
+                          <td><span className={`saas-team-status ${member.status}`}>{member.status}</span></td>
                           <td><div className="saas-member-stores">
                             {member.stores.map((entry) => (
-                              <label key={entry.storeId}>{entry.storeName}
-                                <select
-                                  value={entry.roleId ?? ""}
-                                  disabled={busy || String(member.id) === String(data.ownerUserId)}
-                                  onChange={(event) => {
-                                    if (!event.target.value) return;
-                                    setBusy(true);
-                                    void fetch("/api/saas/manage", {
-                                      method: "POST", headers: { "content-type": "application/json" },
-                                      body: JSON.stringify({ action: "team.set-role", userId: member.id, storeId: entry.storeId, roleId: event.target.value }),
-                                    }).then(async (response) => {
-                                      const result = await response.json();
-                                      if (!response.ok) throw new Error(result.error || "Could not assign role.");
-                                      setNotice(result.message);
-                                      await loadData();
-                                    }).catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Could not assign role."))
-                                      .finally(() => setBusy(false));
-                                  }}
-                                >
-                                  <option value="">No role</option>
-                                  {data.roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-                                </select>
-                              </label>
+                              <div className="saas-member-store-row" key={entry.storeId}>
+                                <label>{entry.storeName}
+                                  <select
+                                    value={entry.roleId ?? ""}
+                                    disabled={busy || !["active", "invited", "suspended"].includes(member.status) || String(member.id) === String(data.ownerUserId)}
+                                    onChange={(event) => {
+                                      if (!event.target.value) return;
+                                      setBusy(true);
+                                      void fetch("/api/saas/manage", {
+                                        method: "POST", headers: { "content-type": "application/json" },
+                                        body: JSON.stringify({ action: "team.set-role", userId: member.id, storeId: entry.storeId, roleId: event.target.value }),
+                                      }).then(async (response) => {
+                                        const result = await response.json();
+                                        if (!response.ok) throw new Error(result.error || "Could not assign role.");
+                                        setNotice(result.message);
+                                        await loadData();
+                                      }).catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Could not assign role."))
+                                        .finally(() => setBusy(false));
+                                    }}
+                                  >
+                                    <option value="">No role</option>
+                                    {roleOptionsForStores([Number(entry.storeId)]).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                                  </select>
+                                </label>
+                                {["active", "invited", "suspended"].includes(member.status) &&
+                                  String(member.id) !== String(data.ownerUserId) &&
+                                  String(member.id) !== String(user.id) && (
+                                  <button
+                                    type="button"
+                                    className="text-button danger-text"
+                                    disabled={busy}
+                                    title={`Remove ${entry.storeName} access`}
+                                    onClick={() => {
+                                      if (!window.confirm(`Remove ${member.name}'s access to ${entry.storeName}?`)) return;
+                                      setBusy(true);
+                                      void fetch("/api/saas/manage", {
+                                        method: "POST",
+                                        headers: { "content-type": "application/json" },
+                                        body: JSON.stringify({ action: "team.remove-store", userId: member.id, storeId: entry.storeId }),
+                                      }).then(async (response) => {
+                                        const result = await response.json();
+                                        if (!response.ok) throw new Error(result.error || "Could not remove store access.");
+                                        setNotice(result.message);
+                                        await loadData();
+                                      }).catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Could not remove store access."))
+                                        .finally(() => setBusy(false));
+                                    }}
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
                             ))}
+                            {["active", "invited", "suspended"].includes(member.status) &&
+                              String(member.id) !== String(data.ownerUserId) && (() => {
+                                const unassignedStores = data.stores.filter((store) =>
+                                  store.status === "active" &&
+                                  !member.stores.some((assigned) => String(assigned.storeId) === String(store.id))
+                                );
+                                if (!unassignedStores.length) return null;
+                                const selection = memberAssignmentSelections[String(member.id)] ?? {
+                                  storeId: "",
+                                  roleId: String(assignableRoles.find((role) => role.name.toLowerCase() === "viewer")?.id ?? assignableRoles[0]?.id ?? ""),
+                                };
+                                const selectionRoles = selection.storeId
+                                  ? roleOptionsForStores([Number(selection.storeId)])
+                                  : assignableRoles;
+                                return (
+                                  <form className="saas-member-assign-form" onSubmit={(event) => void assignStoreToMember(event, member)}>
+                                    <select
+                                      aria-label={`Store to assign to ${member.name}`}
+                                      value={selection.storeId}
+                                      disabled={busy}
+                                      onChange={(event) => setMemberAssignmentSelections((current) => ({
+                                        ...current,
+                                        [String(member.id)]: {
+                                          storeId: event.target.value,
+                                          roleId: String(roleOptionsForStores(event.target.value ? [Number(event.target.value)] : []).find((role) => role.name.toLowerCase() === "viewer")?.id ??
+                                            roleOptionsForStores(event.target.value ? [Number(event.target.value)] : [])[0]?.id ?? ""),
+                                        },
+                                      }))}
+                                    >
+                                      <option value="">Assign another store</option>
+                                      {unassignedStores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
+                                    </select>
+                                    <select
+                                      aria-label={`Role for ${member.name} in selected store`}
+                                      value={selection.roleId}
+                                      disabled={busy}
+                                      onChange={(event) => setMemberAssignmentSelections((current) => ({
+                                        ...current,
+                                        [String(member.id)]: { ...selection, roleId: event.target.value },
+                                      }))}
+                                    >
+                                      {selectionRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                                    </select>
+                                    {!selectionRoles.length && <small>Choose a store where you have a role you can grant, or create a permitted role.</small>}
+                                    <button className="button secondary" type="submit" disabled={busy || !selection.storeId || !selectionRoles.length}>Assign</button>
+                                  </form>
+                                );
+                              })()}
                           </div></td>
-                          <td>{String(member.id) === String(data.ownerUserId) ? "Owner" : String(member.id) === String(user.id) ? "You" : member.status === "active" ? (
-                            <button type="button" className="text-button danger-text" disabled={busy} onClick={() => {
-                              if (!window.confirm(`Suspend access for ${member.name}?`)) return;
-                              setBusy(true);
-                              void fetch("/api/saas/manage", {
-                                method: "POST", headers: { "content-type": "application/json" },
-                                body: JSON.stringify({ action: "team.remove", userId: member.id }),
-                              }).then(async (response) => {
-                                const result = await response.json();
-                                if (!response.ok) throw new Error(result.error || "Could not suspend this member.");
-                                setNotice(result.message);
-                                await loadData();
-                              }).catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Could not suspend this member."))
-                                .finally(() => setBusy(false));
-                            }}>Suspend</button>
-                          ) : "Suspended"}</td>
+                          <td>
+                            {String(member.id) === String(data.ownerUserId) ? "Owner" : String(member.id) === String(user.id) ? "You" : (
+                              <div className="saas-team-row-actions">
+                                {member.status === "active" && (
+                                  <>
+                                    <button type="button" className="text-button" disabled={busy} onClick={() => void runTeamAction("team.password-reset", member)}>Reset password</button>
+                                    <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void runTeamAction("team.suspend", member)}>Suspend</button>
+                                  </>
+                                )}
+                                {member.status === "suspended" && (
+                                  <>
+                                    <button type="button" className="text-button" disabled={busy} onClick={() => void runTeamAction("team.reactivate", member)}>Reactivate</button>
+                                    <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void runTeamAction("team.delete", member)}>Delete</button>
+                                  </>
+                                )}
+                                {member.status === "invited" && (
+                                  <button type="button" className="text-button danger-text" disabled={busy} onClick={() => void runTeamAction("team.suspend", member)}>Cancel invite</button>
+                                )}
+                              </div>
+                            )}
+                          </td>
                         </tr>
                       ))}</tbody>
                     </table></div>
                   </section>
                   <div className="saas-management-split">
                     <section className="saas-card">
-                      <h2>Add existing account</h2>
-                      <p>Use an existing, verified account email. Current organization members can be assigned access to another store; new members sign in with their own password.</p>
+                      <h2>Invite or add a member</h2>
+                      <p>Verified accounts are added immediately. New accounts receive an email invitation to set a password. In development, new accounts are created locally without sending email.</p>
                       <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
                         action: "team.add", ...memberForm,
                       })}>
-                        <label>Account email<input required type="email" value={memberForm.email} onChange={(event) => setMemberForm({ ...memberForm, email: event.target.value })} /></label>
-                        <label>Store<select required value={memberForm.storeId} onChange={(event) => setMemberForm({ ...memberForm, storeId: event.target.value })}>
-                          {data.stores.filter((store) => store.status === "active").map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
-                        </select></label>
+                        <label>Account email<input required type="email" maxLength={254} value={memberForm.email} onChange={(event) => setMemberForm({ ...memberForm, email: event.target.value })} /></label>
+                        <fieldset className="saas-store-assignment">
+                          <legend>Assigned stores</legend>
+                          <small>Leave all unchecked to use the default/current store.</small>
+                          {data.stores.filter((store) => store.status === "active").map((store) => {
+                            const checked = memberForm.storeIds.includes(String(store.id));
+                            return (
+                              <label className="saas-store-assignment-row" key={store.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(event) => setMemberForm((current) => ({
+                                    ...current,
+                                    storeIds: event.target.checked
+                                      ? [...current.storeIds, String(store.id)]
+                                      : current.storeIds.filter((storeId) => storeId !== String(store.id)),
+                                  }))}
+                                />
+                                <span>{store.name}</span>
+                              </label>
+                            );
+                          })}
+                        </fieldset>
                         <label>Role<select required value={memberForm.roleId} onChange={(event) => setMemberForm({ ...memberForm, roleId: event.target.value })}>
-                          {data.roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                          {memberAssignableRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
                         </select></label>
                         {memberLimitReached && <p className="saas-plan-limit-note">Your current plan has reached its team member limit.</p>}
-                        <button className="button primary" disabled={busy || !data.roles.length || memberLimitReached}>Add member</button>
+                        {!memberAssignableRoles.length && <p className="saas-plan-limit-note">Create a role with permissions you can grant on every selected store before adding team members.</p>}
+                        <button className="button primary" disabled={busy || !memberAssignableRoles.length || memberLimitReached}>{busy ? "Saving…" : "Invite / add member"}</button>
                       </form>
                     </section>
                     <section className="saas-card">

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
-export type ReceiptFormat = "80mm" | "58mm" | "a4";
+export type ReceiptFormat = "58mm" | "76mm" | "80mm" | "a4" | "a5" | "letter" | "custom";
 
 export type POSReceiptItem = {
   variantId?: number;
@@ -71,7 +71,15 @@ export function POSReceipt({
   const [format, setFormat] = useState<ReceiptFormat>(() => {
     if (typeof window === "undefined") return "80mm";
     const saved = window.localStorage.getItem("pos-receipt-format");
-    return saved === "58mm" || saved === "a4" || saved === "80mm" ? saved : "80mm";
+    return saved === "58mm" || saved === "76mm" || saved === "80mm" ||
+      saved === "a4" || saved === "a5" || saved === "letter" || saved === "custom" ? saved : "80mm";
+  });
+  const [customWidth, setCustomWidth] = useState(() => {
+    if (typeof window === "undefined") return "80";
+    const savedWidth = Number(window.localStorage.getItem("pos-receipt-custom-width"));
+    return Number.isFinite(savedWidth) && savedWidth >= 58 && savedWidth <= 120
+      ? String(savedWidth)
+      : "80";
   });
   const [autoPrint, setAutoPrint] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -82,6 +90,14 @@ export function POSReceipt({
     setFormat(next);
     if (typeof window !== "undefined") {
       window.localStorage.setItem("pos-receipt-format", next);
+    }
+  }
+
+  function updateCustomWidth(value: string) {
+    setCustomWidth(value);
+    const width = Number(value);
+    if (Number.isFinite(width) && width >= 58 && width <= 120) {
+      window.localStorage.setItem("pos-receipt-custom-width", String(width));
     }
   }
 
@@ -102,6 +118,10 @@ export function POSReceipt({
   }, [receipt, autoPrintAllowed, autoPrint]);
 
   if (!receipt) return null;
+
+  const customWidthMm = Number(customWidth) >= 58 && Number(customWidth) <= 120
+    ? Number(customWidth)
+    : 80;
 
   return (
     <div
@@ -125,10 +145,28 @@ export function POSReceipt({
                 onChange={(event) => updateFormat(event.target.value as ReceiptFormat)}
               >
                 <option value="80mm">80mm Thermal</option>
+                <option value="76mm">76mm Thermal</option>
                 <option value="58mm">58mm Thermal</option>
                 <option value="a4">A4 Invoice</option>
+                <option value="a5">A5 Invoice</option>
+                <option value="letter">US Letter Invoice</option>
+                <option value="custom">Custom Thermal</option>
               </select>
             </label>
+            {format === "custom" && (
+              <label className="pos-receipt-width-label">
+                <span>Width (mm)</span>
+                <input
+                  type="number"
+                  min="58"
+                  max="120"
+                  step="1"
+                  value={customWidth}
+                  onChange={(event) => updateCustomWidth(event.target.value)}
+                  aria-label="Custom thermal paper width in millimeters"
+                />
+              </label>
+            )}
             <label className="pos-receipt-autoprint">
               <input
                 type="checkbox"
@@ -141,7 +179,14 @@ export function POSReceipt({
           </div>
         </header>
 
-        <div className={`pos-receipt-paper pos-paper-${format}`}>
+        <p className="pos-receipt-print-help no-print">
+          Print Bill opens your device’s print dialog. Pair Bluetooth printers in your device settings and select the matching paper size there.
+        </p>
+
+        <div
+          className={`pos-receipt-paper pos-paper-${format}${format === "custom" && customWidthMm <= 64 ? " pos-paper-narrow" : ""}`}
+          style={format === "custom" ? { "--receipt-width": `${customWidthMm}mm` } as CSSProperties : undefined}
+        >
           <div className="pos-receipt-store">
             <strong>{receipt.storeName}</strong>
             <span>

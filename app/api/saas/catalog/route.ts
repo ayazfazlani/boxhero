@@ -255,6 +255,35 @@ export async function POST(request: Request) {
     if (!hasSaasPermission(user, "catalog.manage", storeId!) && !hasSaasPermission(user, "stores.manage", storeId!)) {
       return fail(403, "You do not have permission to manage products in this store.");
     }
+    if (value.action === "product.image.update") {
+      const productId = numericValue(value.productId);
+      const featuredImageUrl = typeof value.featuredImageUrl === "string"
+        ? value.featuredImageUrl.trim().slice(0, 1000)
+        : "";
+      if (!Number.isSafeInteger(productId) || productId! < 1) {
+        return fail(400, "Choose a valid product.");
+      }
+      if (!/^https:\/\//.test(featuredImageUrl)) {
+        return fail(400, "Enter a valid HTTPS product image URL.");
+      }
+      if (!hasSaasPermission(user, "catalog.manage", storeId!)) {
+        return fail(403, "You do not have permission to manage product images.");
+      }
+      return await withSaasTenant(user.organization.id, user.id, async () => {
+        const updated = await saasQuery(
+          `UPDATE products
+           SET featured_image_url = $3, updated_at = now()
+           WHERE organization_id = $1 AND store_id = $2 AND id = $4`,
+          [user.organization.id, storeId, featuredImageUrl, productId]
+        );
+        if (!updated.rowCount) return fail(404, "Product not found.");
+        return NextResponse.json(
+          { message: "Product image updated.", featuredImageUrl },
+          { headers: { "cache-control": "no-store" } }
+        );
+      });
+    }
+
     if (value.action === "product.public.batch") {
       const publicPublished = value.publicPublished === true;
       return await withSaasTenant(user.organization.id, user.id, async () => {

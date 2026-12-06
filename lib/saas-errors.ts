@@ -1,20 +1,26 @@
 const databaseSetupMessage =
   "Account not created: the SaaS database is unavailable. Configure SAAS_DATABASE_URL in .env.local, create the SaaS PostgreSQL database, and run npm run db:migrate.";
 
-function errorCodes(error: unknown): string[] {
+export function saasDatabaseErrorCodes(error: unknown): string[] {
   const codes: string[] = [];
-  let current: unknown = error;
-  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth += 1) {
-    if ("code" in current && typeof current.code === "string") {
-      codes.push(current.code);
+  const pending: unknown[] = [error];
+  const seen = new Set<object>();
+  while (pending.length && seen.size < 20) {
+    const current = pending.pop();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    if ("code" in current && typeof current.code === "string") codes.push(current.code);
+    if ("cause" in current) pending.push(current.cause);
+    if (current instanceof AggregateError) pending.push(...current.errors);
+    if ("errors" in current && Array.isArray(current.errors)) {
+      pending.push(...current.errors);
     }
-    current = "cause" in current ? current.cause : undefined;
   }
   return codes;
 }
 
 export function saasDatabaseSetupError(error: unknown): string | null {
-  const codes = errorCodes(error);
+  const codes = saasDatabaseErrorCodes(error);
   if (
     codes.some((code) =>
       ["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "ETIMEDOUT", "ECONNRESET", "3D000", "28P01", "28000", "42P01"].includes(code)
@@ -29,4 +35,10 @@ export function saasDatabaseSetupError(error: unknown): string | null {
     return databaseSetupMessage;
   }
   return null;
+}
+
+export function isSaasDatabaseConnectionError(error: unknown): boolean {
+  return saasDatabaseErrorCodes(error).some((code) =>
+    ["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "ETIMEDOUT", "ECONNRESET", "EPIPE"].includes(code)
+  );
 }

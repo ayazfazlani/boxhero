@@ -228,6 +228,13 @@ export async function createSaasAccount(input: OnboardingInput) {
         [organizationId]
       );
       const roleId = Number(role.rows[0].id);
+      const viewerRole = await saasQuery<{ id: string }>(
+        `INSERT INTO roles(organization_id, name, description)
+         VALUES ($1, 'Viewer', 'Read-only access to stores, products, inventory, and orders')
+         RETURNING id`,
+        [organizationId]
+      );
+      const viewerRoleId = Number(viewerRole.rows[0].id);
 
       const store = await saasQuery<{ id: string }>(
         `INSERT INTO stores(
@@ -275,6 +282,12 @@ export async function createSaasAccount(input: OnboardingInput) {
         `INSERT INTO role_permissions(organization_id, role_id, permission_id)
          SELECT $1, $2, id FROM permissions`,
         [organizationId, roleId]
+      );
+      await saasQuery(
+        `INSERT INTO role_permissions(organization_id, role_id, permission_id)
+         SELECT $1, $2, id FROM permissions
+         WHERE key = ANY($3::text[])`,
+        [organizationId, viewerRoleId, ["stores.read", "catalog.read", "inventory.read", "orders.read"]]
       );
       const subscription = await saasQuery(
         `INSERT INTO subscriptions(

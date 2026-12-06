@@ -1,6 +1,14 @@
+import { createHash, randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { currentSaasUser } from "@/lib/saas-auth";
 import { saasQuery, saasTransaction, withSaasTenant } from "@/lib/saas-db";
+import { isSaasDatabaseConnectionError } from "@/lib/saas-errors";
+import {
+  sendSaasTeamAccessEmail,
+  sendSaasTeamInvitationEmail,
+  sendSaasTeamPasswordResetEmail,
+} from "@/lib/saas-mail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -194,6 +202,9 @@ export async function GET() {
 
     return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {
+    if (isSaasDatabaseConnectionError(error)) {
+      return fail(503, "The database is temporarily unreachable. Refresh and try again.");
+    }
     if (isMissingBrandingMigration(error)) {
       return fail(503, "The organization branding migration is pending. Run npm run db:migrate and try again.");
     }
@@ -221,14 +232,19 @@ export async function POST(request: Request) {
     const userId = user.id;
     const orgPermission = (permission: string) => user.organizationPermissions.includes(permission);
     const activeStore = (storeId: number) => user.stores.some((store) => store.id === storeId);
-    const roleCanBeAssigned = async (roleId: number) => {
+    const roleCanBeAssigned = async (roleId: number, storeIds: number[] = []) => {
       const permissions = await saasQuery<{ key: string }>(
         `SELECT p.key FROM role_permissions rp
          JOIN permissions p ON p.id = rp.permission_id
          WHERE rp.organization_id = $1 AND rp.role_id = $2`,
         [organizationId, roleId]
       );
-      return permissions.rows.every((permission) => user.organizationPermissions.includes(permission.key));
+      return permissions.rows.every((permission) =>
+        user.organizationPermissions.includes(permission.key) ||
+        (storeIds.length > 0 && storeIds.every((storeId) =>
+          user.stores.some((store) => store.id === storeId && store.permissions.includes(permission.key))
+        ))
+      );
     };
     const lockActiveSubscription = async () => {
       await saasQuery(
@@ -340,6 +356,22 @@ export async function POST(request: Request) {
           const seoDescription = typeof value.seoDescription === "string" ? value.seoDescription.trim().slice(0, 160) : null;
           const logoUrl = typeof value.logoUrl === "string" ? value.logoUrl.trim().slice(0, 1000) : null;
           const bannerUrl = typeof value.bannerUrl === "string" ? value.bannerUrl.trim().slice(0, 1000) : null;
+          const socialLinksRaw = isRecord(value.socialLinks) ? value.socialLinks : {};
+          const socialLinks: Record<string, string> = {};
+          for (const key of ["website", "instagram", "facebook", "tiktok", "youtube", "x", "linkedin", "pinterest", "snapchat"]) {
+            const rawUrl = socialLinksRaw[key];
+            if (typeof rawUrl !== "string" || !rawUrl.trim()) continue;
+            if (rawUrl.length > 1000) {
+              throw new ManagementError(400, `The ${key} link must be 1000 characters or fewer.`);
+            }
+            try {
+              const parsedUrl = new URL(rawUrl.trim());
+              if (!["http:", "https:"].includes(parsedUrl.protocol)) throw new Error("invalid protocol");
+              socialLinks[key] = parsedUrl.toString();
+            } catch {
+              throw new ManagementError(400, `Enter a valid HTTP or HTTPS ${key} link.`);
+            }
+          }
           const locationIds = Array.isArray(value.locationIds)
             ? [...new Set(value.locationIds.map(positiveId).filter((id): id is number => id !== null))]
             : [];
@@ -388,7 +420,7 @@ export async function POST(request: Request) {
             [
               organizationId, storeId, slug, published, publicName,
               publicDescription, seoTitle, seoDescription, logoUrl, bannerUrl,
-              JSON.stringify({ locationIds }),
+              JSON.stringify({ locationIds, socialLinks }),
             ]
           );
           await writeAudit("storefront.saved", userId, organizationId, "storefront", String(storeId), {
@@ -490,38 +522,68 @@ export async function POST(request: Request) {
         if (action === "team.add") {
           if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
           const email = typeof value.email === "string" ? value.email.trim().toLowerCase() : "";
-          const storeId = positiveId(value.storeId);
           const roleId = positiveId(value.roleId);
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !storeId || !roleId) {
-            throw new ManagementError(400, "Enter an existing account email, store, and role.");
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !roleId) {
+            throw new ManagementError(400, "Enter a valid account email and role.");
           }
-          if (!user.stores.some((store) => store.id === storeId) && !orgPermission("stores.manage")) {
-            throw new ManagementError(403, "Choose one of your accessible stores.");
+          const requestedStoreIds = Array.isArray(value.storeIds)
+            ? [...new Set(value.storeIds.map((candidate) => positiveId(candidate)).filter((id): id is number => id !== null))]
+            : [];
+          if (requestedStoreIds.length > 50) throw new ManagementError(400, "Choose no more than 50 stores.");
+          let storeIds = requestedStoreIds;
+          if (!storeIds.length) {
+            const fallbackStoreId = positiveId(value.storeId);
+            const fallback = fallbackStoreId && user.stores.some((store) => store.id === fallbackStoreId)
+              ? fallbackStoreId
+              : user.stores[0]?.id;
+            if (!fallback && orgPermission("stores.manage")) {
+              const defaultStore = await saasQuery<{ id: string }>(
+                `SELECT id FROM stores
+                 WHERE organization_id = $1 AND status = 'active'
+                 ORDER BY id LIMIT 1`,
+                [organizationId]
+              );
+              if (defaultStore.rowCount) storeIds = [Number(defaultStore.rows[0].id)];
+            } else if (fallback) {
+              storeIds = [fallback];
+            }
           }
-          const target = await saasQuery<{ id: string }>(
-            "SELECT id FROM users WHERE lower(email) = $1 AND email_verified_at IS NOT NULL",
-            [email]
-          );
-          if (!target.rowCount) throw new ManagementError(404, "A verified account with that email was not found.");
-          const targetId = Number(target.rows[0].id);
-          if (targetId === userId) throw new ManagementError(400, "You are already a member of this organization.");
+          if (!storeIds.length) throw new ManagementError(400, "Choose a store or ensure this organization has a default store.");
+          for (const storeId of storeIds) {
+            if (!user.stores.some((store) => store.id === storeId) && !orgPermission("stores.manage")) {
+              throw new ManagementError(403, "Choose only stores you can access.");
+            }
+          }
           const role = await saasQuery(
             "SELECT 1 FROM roles WHERE organization_id = $1 AND id = $2",
             [organizationId, roleId]
           );
           const store = await saasQuery(
-            "SELECT 1 FROM stores WHERE organization_id = $1 AND id = $2 AND status = 'active'",
-            [organizationId, storeId]
+            "SELECT id FROM stores WHERE organization_id = $1 AND id = ANY($2::bigint[]) AND status = 'active'",
+            [organizationId, storeIds]
           );
-          if (!role.rowCount || !store.rowCount) throw new ManagementError(400, "Choose a valid role and active store.");
-          if (!await roleCanBeAssigned(roleId)) {
-            throw new ManagementError(403, "You cannot assign a role with permissions you do not have organization-wide.");
+          if (!role.rowCount || store.rowCount !== storeIds.length) throw new ManagementError(400, "Choose valid roles and active stores.");
+          if (!await roleCanBeAssigned(roleId, storeIds)) {
+            throw new ManagementError(403, "You cannot assign a role with permissions you do not have on every selected store.");
           }
-          const existingMembership = await saasQuery<{ status: string }>(
-            "SELECT status FROM organization_memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE",
-            [organizationId, targetId]
+
+          const target = await saasQuery<{ id: string; email_verified_at: Date | null }>(
+            "SELECT id, email_verified_at FROM users WHERE lower(email) = $1",
+            [email]
           );
-          if (!existingMembership.rowCount || existingMembership.rows[0].status !== "active") {
+          const isDevelopment = process.env.NODE_ENV === "development";
+          const isNewUser = !target.rowCount;
+          const targetId = isNewUser
+            ? null
+            : Number(target.rows[0].id);
+          if (targetId === userId) throw new ManagementError(400, "You are already a member of this organization.");
+          const existingMembership = targetId
+            ? await saasQuery<{ status: string }>(
+                "SELECT status FROM organization_memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE",
+                [organizationId, targetId]
+              )
+            : { rows: [], rowCount: 0 };
+          if (!existingMembership.rowCount || existingMembership.rows[0].status === "suspended") {
             await lockActiveSubscription();
             const [memberLimit, memberCount] = await Promise.all([
               saasQuery<{ limit_value: string | null; enabled: boolean }>(
@@ -530,7 +592,7 @@ export async function POST(request: Request) {
                 [organizationId]
               ),
               saasQuery<{ count: string }>(
-                "SELECT count(*) AS count FROM organization_memberships WHERE organization_id = $1 AND status = 'active'",
+                "SELECT count(*) AS count FROM organization_memberships WHERE organization_id = $1 AND status IN ('active', 'invited')",
                 [organizationId]
               ),
             ]);
@@ -539,30 +601,97 @@ export async function POST(request: Request) {
                 Number(memberCount.rows[0].count) >= Number(memberLimit.rows[0].limit_value))) {
               throw new ManagementError(409, "Your current plan has reached its team member limit.");
             }
-            if (existingMembership.rowCount) {
-              await saasQuery(
-                "UPDATE organization_memberships SET status = 'active' WHERE organization_id = $1 AND user_id = $2",
-                [organizationId, targetId]
-              );
-            } else {
-              await saasQuery(
-                "INSERT INTO organization_memberships(organization_id, user_id, status) VALUES ($1, $2, 'active')",
-                [organizationId, targetId]
-              );
-            }
           }
-          await saasQuery(
-            `INSERT INTO store_memberships(organization_id, store_id, user_id, role_id)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (organization_id, store_id, user_id)
-             DO UPDATE SET role_id = EXCLUDED.role_id`,
-            [organizationId, storeId, targetId, roleId]
+
+          let oneTimePassword: string | null = null;
+          let finalTargetId = targetId;
+          if (isNewUser) {
+            const randomPassword = randomBytes(32).toString("base64url");
+            const passwordHash = await bcrypt.hash(randomPassword, 12);
+            const createdUser = await saasQuery<{ id: string }>(
+              `INSERT INTO users(name, email, password, email_verified_at)
+               VALUES ($1, $2, $3, $4) RETURNING id`,
+              [
+                email.slice(0, email.indexOf("@")).slice(0, 120) || "Team member",
+                email,
+                passwordHash,
+                isDevelopment ? new Date() : null,
+              ]
+            );
+            finalTargetId = Number(createdUser.rows[0].id);
+            if (isDevelopment) oneTimePassword = randomPassword;
+          }
+          if (!finalTargetId) throw new Error("Could not create the invited account.");
+
+          const needsInvitation = !isDevelopment &&
+            (!target.rowCount || !target.rows[0].email_verified_at);
+          if (isDevelopment && target.rowCount && !target.rows[0].email_verified_at) {
+            await saasQuery(
+              "UPDATE users SET email_verified_at = now() WHERE id = $1",
+              [finalTargetId]
+            );
+          }
+          const membershipStatus = needsInvitation ? "invited" : "active";
+          if (existingMembership.rowCount) {
+            await saasQuery(
+              "UPDATE organization_memberships SET status = $3 WHERE organization_id = $1 AND user_id = $2",
+              [organizationId, finalTargetId, membershipStatus]
+            );
+          } else {
+            await saasQuery(
+              "INSERT INTO organization_memberships(organization_id, user_id, status) VALUES ($1, $2, $3)",
+              [organizationId, finalTargetId, membershipStatus]
+            );
+          }
+          for (const storeId of storeIds) {
+            await saasQuery(
+              `INSERT INTO store_memberships(organization_id, store_id, user_id, role_id)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (organization_id, store_id, user_id)
+               DO UPDATE SET role_id = EXCLUDED.role_id`,
+              [organizationId, storeId, finalTargetId, roleId]
+            );
+          }
+          let inviteToken: string | null = null;
+          if (needsInvitation) {
+            inviteToken = randomBytes(32).toString("base64url");
+            await saasQuery(
+              `INSERT INTO saas_team_invitations
+                 (organization_id, user_id, invited_by, token_hash, expires_at, accepted_at)
+               VALUES ($1, $2, $3, $4, now() + interval '7 days', NULL)
+               ON CONFLICT (organization_id, user_id) DO UPDATE SET
+                 invited_by = EXCLUDED.invited_by,
+                 token_hash = EXCLUDED.token_hash,
+                 expires_at = EXCLUDED.expires_at,
+                 accepted_at = NULL,
+                 created_at = now()`,
+              [organizationId, finalTargetId, userId, createHash("sha256").update(inviteToken).digest("hex")]
+            );
+          }
+          await writeAudit(
+            needsInvitation ? "team.invitation.created" : "team.member.added",
+            userId,
+            organizationId,
+            "user",
+            String(finalTargetId),
+            { storeIds, roleId, invited: needsInvitation }
           );
-          await writeAudit("team.member.added", userId, organizationId, "user", String(targetId), { storeId, roleId });
-          return { message: "Team member added to the selected store." };
+          const message = needsInvitation
+            ? `Invitation prepared for ${email}.`
+            : storeIds.length === 1
+              ? "Team member added to the selected store."
+              : `Team member added to ${storeIds.length} stores.`;
+          return {
+            message,
+            ...(inviteToken ? { inviteToken } : {}),
+            ...(oneTimePassword ? {
+              developmentCredentials: { email, password: oneTimePassword },
+              message: "Development-only team member created. Share the temporary password shown here.",
+            } : {}),
+          };
         }
 
-        if (action === "team.set-role") {
+        if (action === "team.assign-store" || action === "team.set-role") {
           if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
           const targetId = positiveId(value.userId);
           const storeId = positiveId(value.storeId);
@@ -571,13 +700,21 @@ export async function POST(request: Request) {
           const [role, owner, member, store] = await Promise.all([
             saasQuery("SELECT 1 FROM roles WHERE organization_id = $1 AND id = $2", [organizationId, roleId]),
             saasQuery<{ owner_user_id: string }>("SELECT owner_user_id FROM organizations WHERE id = $1", [organizationId]),
-            saasQuery("SELECT 1 FROM organization_memberships WHERE organization_id = $1 AND user_id = $2 AND status = 'active'", [organizationId, targetId]),
+            saasQuery<{ status: string }>(
+              "SELECT status FROM organization_memberships WHERE organization_id = $1 AND user_id = $2",
+              [organizationId, targetId]
+            ),
             saasQuery("SELECT 1 FROM stores WHERE organization_id = $1 AND id = $2 AND status = 'active'", [organizationId, storeId]),
           ]);
-          if (!role.rowCount || !member.rowCount || !store.rowCount) throw new ManagementError(404, "Member, role, or active store not found.");
-          if (Number(owner.rows[0].owner_user_id) === targetId) throw new ManagementError(403, "The organization owner’s access cannot be changed here.");
-          if (!await roleCanBeAssigned(roleId)) {
-            throw new ManagementError(403, "You cannot assign a role with permissions you do not have organization-wide.");
+          if (!role.rowCount || !member.rowCount || !["active", "invited", "suspended"].includes(member.rows[0].status) || !store.rowCount) {
+            throw new ManagementError(404, "Team member, role, or active store not found.");
+          }
+          if (Number(owner.rows[0]?.owner_user_id) === targetId) throw new ManagementError(403, "The organization owner’s access cannot be changed here.");
+          if (!user.stores.some((accessibleStore) => accessibleStore.id === storeId) && !orgPermission("stores.manage")) {
+            throw new ManagementError(403, "Choose a store you can access.");
+          }
+          if (!await roleCanBeAssigned(roleId, [storeId])) {
+            throw new ManagementError(403, "You cannot assign a role with permissions you do not have on this store.");
           }
           await saasQuery(
             `INSERT INTO store_memberships(organization_id, store_id, user_id, role_id)
@@ -587,11 +724,57 @@ export async function POST(request: Request) {
              DO UPDATE SET role_id = EXCLUDED.role_id`,
             [organizationId, storeId, targetId, roleId]
           );
-          await writeAudit("team.member.role_changed", userId, organizationId, "user", String(targetId), { storeId, roleId });
-          return { message: "Member role updated." };
+          await writeAudit(
+            action === "team.assign-store" ? "team.member.store_assigned" : "team.member.role_changed",
+            userId,
+            organizationId,
+            "user",
+            String(targetId),
+            { storeId, roleId }
+          );
+          return {
+            message: action === "team.assign-store"
+              ? "Store assigned to team member."
+              : "Member role updated.",
+          };
         }
 
-        if (action === "team.remove") {
+        if (action === "team.remove-store") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
+          const targetId = positiveId(value.userId);
+          const storeId = positiveId(value.storeId);
+          if (!targetId || !storeId || targetId === userId) {
+            throw new ManagementError(400, "Choose another member and an assigned store.");
+          }
+          const owner = await saasQuery<{ owner_user_id: string }>(
+            "SELECT owner_user_id FROM organizations WHERE id = $1",
+            [organizationId]
+          );
+          if (Number(owner.rows[0].owner_user_id) === targetId) {
+            throw new ManagementError(403, "The organization owner’s store access cannot be removed here.");
+          }
+          const membership = await saasQuery<{ status: string }>(
+            "SELECT status FROM organization_memberships WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          if (!membership.rowCount || !["active", "invited", "suspended"].includes(membership.rows[0].status)) {
+            throw new ManagementError(404, "Team member not found.");
+          }
+          if (!await saasQuery(
+            "SELECT 1 FROM store_memberships WHERE organization_id = $1 AND store_id = $2 AND user_id = $3",
+            [organizationId, storeId, targetId]
+          ).then((result) => (result.rowCount ?? 0) > 0)) {
+            throw new ManagementError(404, "Store access not found.");
+          }
+          await saasQuery(
+            "DELETE FROM store_memberships WHERE organization_id = $1 AND store_id = $2 AND user_id = $3",
+            [organizationId, storeId, targetId]
+          );
+          await writeAudit("team.member.store_removed", userId, organizationId, "user", String(targetId), { storeId });
+          return { message: "Store access removed from team member." };
+        }
+
+        if (action === "team.remove" || action === "team.suspend") {
           if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
           const targetId = positiveId(value.userId);
           if (!targetId || targetId === userId) throw new ManagementError(400, "Choose another team member to remove.");
@@ -600,8 +783,6 @@ export async function POST(request: Request) {
             [organizationId]
           );
           if (Number(owner.rows[0].owner_user_id) === targetId) throw new ManagementError(403, "The organization owner cannot be removed.");
-          await saasQuery("DELETE FROM store_memberships WHERE organization_id = $1 AND user_id = $2", [organizationId, targetId]);
-          await saasQuery("DELETE FROM membership_roles WHERE organization_id = $1 AND user_id = $2", [organizationId, targetId]);
           const removed = await saasQuery(
             "UPDATE organization_memberships SET status = 'suspended' WHERE organization_id = $1 AND user_id = $2",
             [organizationId, targetId]
@@ -609,6 +790,149 @@ export async function POST(request: Request) {
           if (!removed.rowCount) throw new ManagementError(404, "Team member not found.");
           await writeAudit("team.member.suspended", userId, organizationId, "user", String(targetId));
           return { message: "Team member access suspended." };
+        }
+
+        if (action === "team.reactivate") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
+          const targetId = positiveId(value.userId);
+          if (!targetId || targetId === userId) throw new ManagementError(400, "Choose another team member to reactivate.");
+          const owner = await saasQuery<{ owner_user_id: string }>(
+            "SELECT owner_user_id FROM organizations WHERE id = $1",
+            [organizationId]
+          );
+          if (Number(owner.rows[0]?.owner_user_id) === targetId) {
+            throw new ManagementError(403, "The organization owner’s access cannot be changed here.");
+          }
+          const membership = await saasQuery<{ status: string }>(
+            "SELECT status FROM organization_memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE",
+            [organizationId, targetId]
+          );
+          if (!membership.rowCount || membership.rows[0].status !== "suspended") {
+            throw new ManagementError(404, "Suspended team member not found.");
+          }
+          await lockActiveSubscription();
+          const [memberLimit, memberCount] = await Promise.all([
+            saasQuery<{ limit_value: string | null; enabled: boolean }>(
+              `SELECT pf.limit_value, pf.enabled FROM subscriptions s JOIN plan_features pf ON pf.plan_id = s.plan_id
+               WHERE s.organization_id = $1 AND s.status IN ('trialing', 'active') AND pf.feature_key = 'members'`,
+              [organizationId]
+            ),
+            saasQuery<{ count: string }>(
+              "SELECT count(*) AS count FROM organization_memberships WHERE organization_id = $1 AND status IN ('active', 'invited')",
+              [organizationId]
+            ),
+          ]);
+          if (!memberLimit.rowCount || !memberLimit.rows[0].enabled ||
+              (memberLimit.rows[0].limit_value !== null &&
+              Number(memberCount.rows[0].count) >= Number(memberLimit.rows[0].limit_value))) {
+            throw new ManagementError(409, "Your current plan has reached its team member limit.");
+          }
+          const currentAccess = await saasQuery<{ store_id: string }>(
+            "SELECT store_id FROM store_memberships WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          if (!currentAccess.rowCount) {
+            const storeId = positiveId(value.storeId) ?? user.stores[0]?.id;
+            const roleId = positiveId(value.roleId);
+            if (!storeId || !roleId) {
+              throw new ManagementError(400, "Choose an active store and role to restore this member’s access.");
+            }
+            if (!user.stores.some((store) => store.id === storeId) && !orgPermission("stores.manage")) {
+              throw new ManagementError(403, "Choose a store you can access.");
+            }
+            const [store, role] = await Promise.all([
+              saasQuery("SELECT 1 FROM stores WHERE organization_id = $1 AND id = $2 AND status = 'active'", [organizationId, storeId]),
+              saasQuery("SELECT 1 FROM roles WHERE organization_id = $1 AND id = $2", [organizationId, roleId]),
+            ]);
+            if (!store.rowCount || !role.rowCount || !await roleCanBeAssigned(roleId, [storeId])) {
+              throw new ManagementError(400, "Choose a valid active store and assignable role.");
+            }
+            await saasQuery(
+              `INSERT INTO store_memberships(organization_id, store_id, user_id, role_id)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (organization_id, store_id, user_id) DO UPDATE SET role_id = EXCLUDED.role_id`,
+              [organizationId, storeId, targetId, roleId]
+            );
+          }
+          await saasQuery(
+            "UPDATE organization_memberships SET status = 'active' WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          await writeAudit("team.member.reactivated", userId, organizationId, "user", String(targetId));
+          return { message: "Team member reactivated with their previous store access." };
+        }
+
+        if (action === "team.delete") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
+          const targetId = positiveId(value.userId);
+          if (!targetId || targetId === userId) throw new ManagementError(400, "Choose another team member to delete.");
+          const owner = await saasQuery<{ owner_user_id: string }>(
+            "SELECT owner_user_id FROM organizations WHERE id = $1",
+            [organizationId]
+          );
+          if (Number(owner.rows[0]?.owner_user_id) === targetId) {
+            throw new ManagementError(403, "The organization owner cannot be removed.");
+          }
+          const membership = await saasQuery(
+            "SELECT 1 FROM organization_memberships WHERE organization_id = $1 AND user_id = $2 AND status = 'suspended' FOR UPDATE",
+            [organizationId, targetId]
+          );
+          if (!membership.rowCount) throw new ManagementError(404, "Suspended team member not found.");
+          await writeAudit("team.member.deleted", userId, organizationId, "user", String(targetId));
+          await saasQuery(
+            "DELETE FROM saas_team_invitations WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          await saasQuery(
+            "DELETE FROM saas_team_password_resets WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          await saasQuery(
+            "DELETE FROM store_memberships WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          await saasQuery(
+            "DELETE FROM membership_roles WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          await saasQuery(
+            "DELETE FROM organization_memberships WHERE organization_id = $1 AND user_id = $2",
+            [organizationId, targetId]
+          );
+          return { message: "Member removed from this organization. Their account and access to other organizations are unchanged." };
+        }
+
+        if (action === "team.password-reset") {
+          if (!orgPermission("team.manage")) throw new ManagementError(403, "You do not have permission to manage team members.");
+          const targetId = positiveId(value.userId);
+          if (!targetId || targetId === userId) throw new ManagementError(400, "Choose another team member.");
+          const [owner, member] = await Promise.all([
+            saasQuery<{ owner_user_id: string }>("SELECT owner_user_id FROM organizations WHERE id = $1", [organizationId]),
+            saasQuery<{ email: string }>(
+              `SELECT u.email FROM users u
+               JOIN organization_memberships om ON om.user_id = u.id
+               WHERE om.organization_id = $1 AND om.user_id = $2`,
+              [organizationId, targetId]
+            ),
+          ]);
+          if (Number(owner.rows[0]?.owner_user_id) === targetId) {
+            throw new ManagementError(403, "The organization owner’s password cannot be reset here.");
+          }
+          if (!member.rowCount) throw new ManagementError(404, "Team member not found.");
+          const resetToken = randomBytes(32).toString("base64url");
+          await saasQuery(
+            `INSERT INTO saas_team_password_resets
+               (organization_id, user_id, token_hash, expires_at, used_at)
+             VALUES ($1, $2, $3, now() + interval '1 hour', NULL)
+             ON CONFLICT (organization_id, user_id) DO UPDATE SET
+               token_hash = EXCLUDED.token_hash,
+               expires_at = EXCLUDED.expires_at,
+               used_at = NULL,
+               created_at = now()`,
+            [organizationId, targetId, createHash("sha256").update(resetToken).digest("hex")]
+          );
+          await writeAudit("team.member.password_reset_requested", userId, organizationId, "user", String(targetId));
+          return { message: "Password reset link prepared.", resetEmail: member.rows[0].email, passwordResetToken: resetToken };
         }
 
         if (action === "role.create" || action === "role.update-permissions") {
@@ -704,8 +1028,70 @@ export async function POST(request: Request) {
         throw new ManagementError(400, "That management action is not supported.");
       })
     );
-    return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
+    const responseResult: JsonRecord = { ...result };
+    const inviteToken = "inviteToken" in responseResult && typeof responseResult.inviteToken === "string"
+      ? responseResult.inviteToken
+      : null;
+    const resetToken = "passwordResetToken" in responseResult && typeof responseResult.passwordResetToken === "string"
+      ? responseResult.passwordResetToken
+      : null;
+    const resetEmail = "resetEmail" in responseResult && typeof responseResult.resetEmail === "string"
+      ? responseResult.resetEmail
+      : null;
+    delete responseResult.inviteToken;
+    delete responseResult.passwordResetToken;
+    delete responseResult.resetEmail;
+    if (resetToken && resetEmail) {
+      try {
+        await sendSaasTeamPasswordResetEmail(
+          resetEmail,
+          user.organization.name,
+          user.name,
+          resetToken
+        );
+        responseResult.message = `Password reset email sent to ${resetEmail}.`;
+      } catch (error) {
+        console.error("[saas team password reset] email delivery failed", {
+          name: error instanceof Error ? error.name : typeof error,
+        });
+        responseResult.message = `Could not send the password reset email to ${resetEmail}. Check SMTP settings and try again.`;
+      }
+    }
+    if (inviteToken) {
+      try {
+        await sendSaasTeamInvitationEmail(
+          typeof value.email === "string" ? value.email.trim().toLowerCase() : "",
+          user.organization.name,
+          user.name,
+          inviteToken
+        );
+        responseResult.message = `${String(responseResult.message)} An invitation email was sent.`;
+      } catch (error) {
+        console.error("[saas team invitation] email delivery failed", {
+          name: error instanceof Error ? error.name : typeof error,
+        });
+        responseResult.message = `${String(responseResult.message)} The invitation is saved, but email delivery failed. Check SMTP settings and add the same email again to resend.`;
+      }
+    } else if (action === "team.add" && process.env.NODE_ENV !== "development") {
+      try {
+        await sendSaasTeamAccessEmail(
+          typeof value.email === "string" ? value.email.trim().toLowerCase() : "",
+          user.organization.name,
+          user.name
+        );
+        responseResult.message = `${String(responseResult.message)} An access email was sent.`;
+      } catch (error) {
+        console.error("[saas team access] email delivery failed", {
+          name: error instanceof Error ? error.name : typeof error,
+        });
+        responseResult.message = `${String(responseResult.message)} The member was added, but the access email could not be sent. Check SMTP settings.`;
+      }
+    }
+    return NextResponse.json(responseResult, { headers: { "cache-control": "no-store" } });
   } catch (error) {
+    if (isSaasDatabaseConnectionError(error)) {
+      return fail(503, "The database connection failed. Check whether your changes were applied before retrying.");
+    }
     if (error instanceof ManagementError) return fail(error.status, error.message);
     if (isMissingBrandingMigration(error)) {
       return fail(503, "The organization branding migration is pending. Run npm run db:migrate and try again.");

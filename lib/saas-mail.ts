@@ -14,10 +14,59 @@ function verificationUrl(token: string): string {
   return url.toString();
 }
 
-export async function sendSaasVerificationEmail(
-  email: string,
-  token: string
-) {
+function teamInvitationUrl(token: string): string {
+  const configuredUrl = process.env.APP_URL;
+  if (!configuredUrl && process.env.NODE_ENV === "production") {
+    throw new Error("APP_URL must be configured to send SaaS account emails.");
+  }
+  const url = new URL(configuredUrl || "http://localhost:3000");
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("APP_URL must use HTTP or HTTPS.");
+  }
+  url.pathname = "/team-invite";
+  url.search = new URLSearchParams({ token }).toString();
+  return url.toString();
+}
+
+function saasLoginUrl(): string {
+  const configuredUrl = process.env.APP_URL;
+  if (!configuredUrl && process.env.NODE_ENV === "production") {
+    throw new Error("APP_URL must be configured to send SaaS account emails.");
+  }
+  const url = new URL(configuredUrl || "http://localhost:3000");
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("APP_URL must use HTTP or HTTPS.");
+  }
+  url.pathname = "/login";
+  url.search = "";
+  return url.toString();
+}
+
+function teamPasswordResetUrl(token: string): string {
+  const configuredUrl = process.env.APP_URL;
+  if (!configuredUrl && process.env.NODE_ENV === "production") {
+    throw new Error("APP_URL must be configured to send SaaS account emails.");
+  }
+  const url = new URL(configuredUrl || "http://localhost:3000");
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("APP_URL must use HTTP or HTTPS.");
+  }
+  url.pathname = "/team-password-reset";
+  url.search = new URLSearchParams({ token }).toString();
+  return url.toString();
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character] ?? character);
+}
+
+async function sendSaasEmail(email: string, subject: string, text: string, html: string) {
   const host = process.env.SMTP_HOST;
   const from = process.env.SMTP_FROM;
   if (!host || !from) {
@@ -27,7 +76,6 @@ export async function sendSaasVerificationEmail(
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("SMTP_PORT must be a valid TCP port.");
   }
-  const link = verificationUrl(token);
   const transporter = nodemailer.createTransport({
     host,
     port,
@@ -36,11 +84,68 @@ export async function sendSaasVerificationEmail(
       ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD || "" }
       : undefined,
   });
-  await transporter.sendMail({
-    from,
-    to: email,
-    subject: "Verify your POS for Shops account",
-    text: `Verify your email address to activate your business account: ${link}\n\nThis link expires in 24 hours.`,
-    html: `<p>Verify your email address to activate your business account.</p><p><a href="${link}">Verify email address</a></p><p>This link expires in 24 hours.</p>`,
-  });
+  await transporter.sendMail({ from, to: email, subject, text, html });
+}
+
+export async function sendSaasVerificationEmail(
+  email: string,
+  token: string
+) {
+  const link = verificationUrl(token);
+  await sendSaasEmail(
+    email,
+    "Verify your POS for Shops account",
+    `Verify your email address to activate your business account: ${link}\n\nThis link expires in 24 hours.`,
+    `<p>Verify your email address to activate your business account.</p><p><a href="${link}">Verify email address</a></p><p>This link expires in 24 hours.</p>`
+  );
+}
+
+export async function sendSaasTeamInvitationEmail(
+  email: string,
+  organizationName: string,
+  inviterName: string,
+  token: string
+) {
+  const link = teamInvitationUrl(token);
+  const safeOrganization = escapeHtml(organizationName);
+  const safeInviter = escapeHtml(inviterName);
+  await sendSaasEmail(
+    email,
+    `Invitation to join ${organizationName}`,
+    `${inviterName} invited you to join ${organizationName} on POS for Shops. Set your password and accept the invitation: ${link}\n\nThis link expires in 7 days.`,
+    `<p>${safeInviter} invited you to join <strong>${safeOrganization}</strong> on POS for Shops.</p><p><a href="${link}">Accept invitation and set your password</a></p><p>This link expires in 7 days.</p>`
+  );
+}
+
+export async function sendSaasTeamAccessEmail(
+  email: string,
+  organizationName: string,
+  inviterName: string
+) {
+  const loginUrl = saasLoginUrl();
+  const safeOrganization = escapeHtml(organizationName);
+  const safeInviter = escapeHtml(inviterName);
+  await sendSaasEmail(
+    email,
+    `You now have access to ${organizationName}`,
+    `${inviterName} added you to ${organizationName} on POS for Shops. Sign in to access your assigned stores: ${loginUrl}`,
+    `<p>${safeInviter} added you to <strong>${safeOrganization}</strong> on POS for Shops.</p><p><a href="${loginUrl}">Sign in to your account</a> to access your assigned stores.</p>`
+  );
+}
+
+export async function sendSaasTeamPasswordResetEmail(
+  email: string,
+  organizationName: string,
+  inviterName: string,
+  token: string
+) {
+  const link = teamPasswordResetUrl(token);
+  const safeOrganization = escapeHtml(organizationName);
+  const safeInviter = escapeHtml(inviterName);
+  await sendSaasEmail(
+    email,
+    `Password reset for ${organizationName}`,
+    `${inviterName} requested a password reset for your ${organizationName} account. Set a new password here: ${link}\n\nThis link expires in one hour.`,
+    `<p>${safeInviter} requested a password reset for your <strong>${safeOrganization}</strong> account.</p><p><a href="${link}">Set a new password</a></p><p>This link expires in one hour.</p>`
+  );
 }

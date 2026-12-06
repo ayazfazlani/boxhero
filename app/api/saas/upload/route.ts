@@ -25,6 +25,7 @@ export async function POST(request: NextRequest) {
     const form = await request.formData();
     const storeIdRaw = form.get("storeId");
     const storeId = typeof storeIdRaw === "string" ? Number(storeIdRaw) : NaN;
+    const purpose = form.get("purpose");
     if (
       !Number.isSafeInteger(storeId) ||
       storeId < 1 ||
@@ -32,11 +33,17 @@ export async function POST(request: NextRequest) {
     ) {
       return fail(403, "Choose one of your active stores.");
     }
-    if (
-      !hasSaasPermission(user, "catalog.manage", storeId) &&
-      !hasSaasPermission(user, "stores.manage", storeId)
-    ) {
-      return fail(403, "You do not have permission to upload product images.");
+    if (purpose !== null && purpose !== "storefront") {
+      return fail(400, "Choose a valid image upload purpose.");
+    }
+    const canUpload = purpose === "storefront"
+      ? hasSaasPermission(user, "stores.manage", storeId)
+      : hasSaasPermission(user, "catalog.manage", storeId) ||
+        hasSaasPermission(user, "stores.manage", storeId);
+    if (!canUpload) {
+      return fail(403, purpose === "storefront"
+        ? "You do not have permission to upload storefront images."
+        : "You do not have permission to upload product images.");
     }
 
     const file = form.get("file");
@@ -48,9 +55,10 @@ export async function POST(request: NextRequest) {
       return fail(400, "Image must be between 1 byte and 8 MB.");
     }
 
-    const folder =
-      process.env.CLOUDINARY_FOLDER?.trim() ||
-      `pos-for-shops/products/${user.organization.id}/${storeId}`;
+    const folder = purpose === "storefront"
+      ? `pos-for-shops/storefronts/${user.organization.id}/${storeId}`
+      : process.env.CLOUDINARY_FOLDER?.trim() ||
+        `pos-for-shops/products/${user.organization.id}/${storeId}`;
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const uploaded = await uploadImageToCloudinary(buffer, {

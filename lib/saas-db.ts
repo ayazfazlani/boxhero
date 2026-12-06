@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
+import { saasDatabaseErrorCodes } from "@/lib/saas-errors";
 
 const clientStorage = new AsyncLocalStorage<PoolClient>();
 const clientQueues = new WeakMap<PoolClient, Promise<unknown>>();
@@ -20,7 +21,9 @@ function getPool(): Pool {
       idleTimeoutMillis: 30_000,
     });
     pool.on("error", (error) => {
-      console.error("[saas pg pool background error]", error);
+      console.error(
+        `[saas pg pool background error] name=${error.name} codes=${saasDatabaseErrorCodes(error).join(",") || "none"}`
+      );
     });
     globalPool[tenantLockKey] = pool;
   }
@@ -64,7 +67,15 @@ export async function saasTransaction<T>(
   fn: () => Promise<T> | T
 ): Promise<T> {
   if (clientStorage.getStore()) return await fn();
-  const client = await getPool().connect();
+  let client: PoolClient;
+  try {
+    client = await getPool().connect();
+  } catch (error) {
+    console.error(
+      `[saas pg transaction connection failed] name=${error instanceof Error ? error.name : typeof error} codes=${saasDatabaseErrorCodes(error).join(",") || "none"}`
+    );
+    throw error;
+  }
   try {
     return await clientStorage.run(client, async () => {
       await client.query("BEGIN");
