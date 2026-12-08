@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   IconCart,
   IconStore,
-  IconWhatsApp,
   IconPin,
   IconClose,
   IconTrash,
@@ -269,16 +268,6 @@ export function PublicStorefront({ slug }: { slug: string }) {
     }
   }
 
-  function getWhatsAppUrl(product: PublicVariant) {
-    const rawPhone = data?.store.whatsapp_phone || "";
-    const cleanPhone = rawPhone.replace(/[^0-9]/g, "");
-    const storeUrl = typeof window !== "undefined" ? window.location.href : `/store/${slug}`;
-    const text = `Hello! I would like to order "${product.name}" from your store (${storeUrl}). Price: ${product.currency} ${Number(product.price).toLocaleString()}. Are you available?`;
-    return cleanPhone
-      ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(text)}`
-      : `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-  }
-
   if (loading) {
     return (
       <div className="public-store-loading">
@@ -357,16 +346,6 @@ export function PublicStorefront({ slug }: { slug: string }) {
             ← Stores Directory
           </Link>
           <div className="storefront-topbar-actions">
-            {store.whatsapp_phone && (
-              <a
-                href={`https://api.whatsapp.com/send?phone=${store.whatsapp_phone.replace(/[^0-9]/g, "")}`}
-                target="_blank"
-                rel="noreferrer"
-                className="store-whatsapp-btn"
-              >
-                <IconWhatsApp size={15} /> WhatsApp Store
-              </a>
-            )}
             <button
               type="button"
               className="storefront-cart-trigger"
@@ -382,12 +361,11 @@ export function PublicStorefront({ slug }: { slug: string }) {
 
       {/* Hero Header Banner */}
       <section className="storefront-hero">
-        <div
-          className="storefront-cover"
-          style={{
-            backgroundImage: store.banner_url ? `url(${store.banner_url})` : "linear-gradient(135deg, #1b4d32 0%, #2f6b47 100%)",
-          }}
-        >
+        <div className={`storefront-cover ${store.banner_url ? "has-banner" : ""}`}>
+          {store.banner_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={store.banner_url} alt="" />
+          )}
           <div className="storefront-cover-overlay" />
         </div>
 
@@ -520,6 +498,13 @@ export function PublicStorefront({ slug }: { slug: string }) {
         </div>
 
         {/* Product Grid */}
+        <div className="storefront-section-heading">
+          <div>
+            <span className="storefront-section-eyebrow">The collection</span>
+            <h2>Find something you love</h2>
+          </div>
+          <span>{filteredProducts.length} {filteredProducts.length === 1 ? "product" : "products"}</span>
+        </div>
         {filteredProducts.length === 0 ? (
           <div className="public-empty-box">
             <h3>No products found</h3>
@@ -543,11 +528,12 @@ export function PublicStorefront({ slug }: { slug: string }) {
               const totalStock = variants.reduce((sum, v) => sum + Number(v.quantity || 0), 0);
               const minPrice = Math.min(...variants.map((v) => Number(v.price)));
               const hasMultipleVariants = variants.length > 1;
+              const productHref = `/store/${encodeURIComponent(store.storefront_slug || slug)}/product/${encodeURIComponent(main.public_slug || main.product_id)}`;
 
               return (
                 <article key={main.product_id} className="storefront-product-card">
                   {/* Product Image */}
-                  <div className="prod-img-box" onClick={() => setQuickViewProduct(main)}>
+                  <Link href={productHref} className="prod-img-box" aria-label={`View ${main.name}`}>
                     {main.featured_image_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={main.featured_image_url} alt={main.name} />
@@ -567,7 +553,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
                     ) : (
                       <span className="stock-tag in-stock">In stock</span>
                     )}
-                  </div>
+                  </Link>
 
                   {/* Card Content */}
                   <div className="prod-card-body">
@@ -576,8 +562,8 @@ export function PublicStorefront({ slug }: { slug: string }) {
                       {main.category_name && <span className="prod-cat">{main.category_name}</span>}
                     </div>
 
-                    <h3 className="prod-title" onClick={() => setQuickViewProduct(main)}>
-                      {main.name}
+                    <h3 className="prod-title">
+                      <Link href={productHref}>{main.name}</Link>
                     </h3>
 
                     {main.description && (
@@ -602,15 +588,9 @@ export function PublicStorefront({ slug }: { slug: string }) {
                     </div>
 
                     <div className="prod-actions-row">
-                      <a
-                        href={getWhatsAppUrl(main)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="whatsapp-order-btn"
-                        title="Order this item on WhatsApp"
-                      >
-                        <IconWhatsApp size={13} /> WhatsApp
-                      </a>
+                        <Link href={productHref} className="storefront-view-btn">
+                          View details
+                        </Link>
                       <button
                         type="button"
                         className="storefront-add-btn"
@@ -717,14 +697,12 @@ export function PublicStorefront({ slug }: { slug: string }) {
                 })()}
 
                 <div className="quickview-actions">
-                  <a
-                    href={getWhatsAppUrl(quickViewProduct)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="public-btn-secondary whatsapp-btn"
+                  <Link
+                    href={`/store/${encodeURIComponent(store.storefront_slug || slug)}/product/${encodeURIComponent(quickViewProduct.public_slug || quickViewProduct.product_id)}`}
+                    className="storefront-view-btn"
                   >
-                    <IconWhatsApp size={15} /> Order via WhatsApp
-                  </a>
+                    View full product details
+                  </Link>
                   <button
                     type="button"
                     className="public-btn-primary"

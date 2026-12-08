@@ -5,7 +5,7 @@ import { saasQuery, saasTransaction } from "@/lib/saas-db";
 import { getSiteUrl } from "@/lib/site-url";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
-import { IconPackage, IconPin, IconWhatsApp, IconCheck, IconShoppingBag } from "@/components/icons/PublicIcons";
+import { IconPackage, IconPin, IconCheck, IconShoppingBag } from "@/components/icons/PublicIcons";
 
 export const dynamic = "force-dynamic";
 
@@ -172,7 +172,7 @@ async function getProductData(storeSlug: string, productSlug: string) {
       description: firstRow.description,
       brand: firstRow.brand,
       category_name: firstRow.category_name,
-      public_slug: firstRow.public_slug,
+      public_slug: String(firstRow.public_slug || firstRow.id),
       featured_image_url: firstRow.featured_image_url,
       images: Array.isArray(firstRow.images)
         ? firstRow.images.filter((image: unknown): image is string => typeof image === "string")
@@ -221,7 +221,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   const description =
     product.seo_description ||
     product.description?.slice(0, 160) ||
-    `Order ${product.name} from ${store.name}. Check price, specifications, and instant WhatsApp ordering.`;
+    `View details and availability for ${product.name} from ${store.name}.`;
   const primaryVariant = product.variants[0];
 
   return {
@@ -260,25 +260,23 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   const totalQuantity = product.variants.reduce((acc, v) => acc + Number(v.quantity), 0);
   const inStock = totalQuantity > 0;
   const isLowStock = totalQuantity > 0 && totalQuantity <= 5;
+  const primaryImage = product.featured_image_url || product.images[0] || null;
 
   const appUrl = getSiteUrl();
   const productUrl = `${appUrl}/store/${store.storefront_slug}/product/${product.public_slug}`;
 
-  // WhatsApp prefilled message
-  const whatsappNumber = store.whatsapp_phone?.replace(/[^\d+]/g, "") || "";
+  const whatsappNumber = store.whatsapp_phone?.replace(/\D/g, "") || "";
   const whatsappText = encodeURIComponent(
     `Hello ${store.name}, I would like to order "${product.name}" (${primaryVariant.currency} ${Number(primaryVariant.price).toLocaleString()}). Details: ${productUrl}`
   );
-  const whatsappUrl = whatsappNumber
-    ? `https://wa.me/${whatsappNumber}?text=${whatsappText}`
-    : `https://wa.me/?text=${whatsappText}`;
+  const whatsappUrl = whatsappNumber ? `https://wa.me/${whatsappNumber}?text=${whatsappText}` : null;
 
   // JSON-LD Product Schema
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
-    image: product.featured_image_url || undefined,
+    image: primaryImage || undefined,
     description: product.description || undefined,
     sku: primaryVariant.sku || product.id,
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
@@ -304,7 +302,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
       />
       <PublicNavbar />
 
-      <main className="public-container" style={{ padding: "40px 0 80px" }}>
+      <main className="public-container storefront-product-page">
         {/* Breadcrumb */}
         <nav className="public-breadcrumb" aria-label="Breadcrumb">
           <Link href="/">Home</Link>
@@ -323,15 +321,15 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         </nav>
 
         {/* Product Overview Layout */}
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.1fr) minmax(0, 1fr)", gap: "48px", alignItems: "start", marginBottom: "64px" }}>
+        <div className="storefront-product-detail-layout">
           {/* Gallery / Image Display */}
-          <div style={{ background: "#ffffff", borderRadius: "4px", border: "1px solid #e2e8f0", padding: "24px", textAlign: "center", boxShadow: "0 2px 8px -2px rgba(0,0,0,0.04)" }}>
-            <div style={{ width: "100%", height: "420px", background: "#f8fafc", borderRadius: "4px", overflow: "hidden", display: "grid", placeItems: "center" }}>
-              {product.featured_image_url ? (
+          <div className="storefront-product-gallery">
+            <div className="storefront-product-primary-image">
+              {primaryImage ? (
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={product.featured_image_url}
+                  src={primaryImage}
                   alt={product.name}
-                  style={{ width: "100%", height: "100%", objectFit: "contain" }}
                 />
               ) : (
                 <IconPackage size={64} style={{ color: "#cbd5e1" }} />
@@ -346,14 +344,14 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
               </div>
             )}
             {product.brand && (
-              <p style={{ marginTop: "16px", fontSize: "13px", color: "#64748b" }}>
+              <p className="storefront-product-brand">
                 Brand: <strong style={{ color: "#0f172a" }}>{product.brand}</strong>
               </p>
             )}
           </div>
 
           {/* Product Actions & Details */}
-          <div>
+          <div className="storefront-product-summary">
             <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px" }}>
               {product.category_name && (
                 <span className="blog-badge">{product.category_name}</span>
@@ -363,46 +361,38 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
               </span>
             </div>
 
-            <h1 style={{ fontSize: "32px", fontWeight: 900, color: "#0f172a", letterSpacing: "-0.02em", margin: "0 0 16px" }}>
+            <h1 className="storefront-product-title">
               {product.name}
             </h1>
 
             {/* Price Box */}
-            <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "4px", padding: "18px 24px", marginBottom: "24px", display: "flex", alignItems: "baseline", gap: "12px" }}>
-              <strong style={{ fontSize: "34px", fontWeight: 900, color: "#059669" }}>
+            <div className="storefront-product-price-box">
+              <strong>
                 {primaryVariant.currency} {Number(primaryVariant.price).toLocaleString()}
               </strong>
               {primaryVariant.sku && (
-                <small style={{ color: "#64748b", fontSize: "13px" }}>SKU: {primaryVariant.sku}</small>
+                <small>SKU: {primaryVariant.sku}</small>
               )}
             </div>
 
             {/* Description Excerpt */}
             {product.description && (
-              <div style={{ fontSize: "15px", lineHeight: 1.7, color: "#475569", marginBottom: "28px" }}>
-                <p>{product.description}</p>
+              <div className="storefront-product-description">
+                <p>{product.description.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()}</p>
               </div>
             )}
 
             {/* Variants options if available */}
             {product.variants.length > 1 && (
-              <div style={{ marginBottom: "24px" }}>
-                <strong style={{ display: "block", fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.05em", color: "#64748b", marginBottom: "8px" }}>
+              <div className="storefront-product-variants">
+                <strong>
                   Select Option / Variant
                 </strong>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                   {product.variants.map((v, i) => (
                     <div
                       key={v.variant_id}
-                      style={{
-                        padding: "8px 14px",
-                        borderRadius: "4px",
-                        border: i === 0 ? "2px solid #10b981" : "1px solid #cbd5e1",
-                        background: i === 0 ? "#ecfdf5" : "#ffffff",
-                        fontSize: "13px",
-                        fontWeight: 600,
-                        color: i === 0 ? "#065f46" : "#334155",
-                      }}
+                      className={`storefront-product-variant ${i === 0 ? "selected" : ""}`}
                     >
                       {Object.entries(v.options || {}).map(([k, val]) => `${k}: ${val}`).join(", ") || `Option ${i + 1}`}
                       {" - "}
@@ -415,17 +405,17 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
 
             {/* Location Stock Breakdown */}
             {locations.length > 0 && (
-              <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "4px", padding: "16px 20px", marginBottom: "28px" }}>
-                <h4 style={{ margin: "0 0 10px", fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.05em", color: "#64748b" }}>
+              <div className="storefront-product-availability">
+                <h4>
                   Availability By Location
                 </h4>
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <div>
                   {locations.map((loc) => {
                     const stock = primaryVariant.stock_by_location?.find(
                       (b) => String(b.location_id) === String(loc.id)
                     )?.quantity || 0;
                     return (
-                      <div key={loc.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "13px" }}>
+                      <div key={loc.id} className="storefront-product-location">
                         <span style={{ color: "#334155", display: "inline-flex", alignItems: "center", gap: "6px" }}>
                           <IconPin size={13} /> {loc.name} ({loc.city})
                         </span>
@@ -440,23 +430,18 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
             )}
 
             {/* Direct Order Actions */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="whatsapp-order-btn"
-                style={{ padding: "14px 24px", fontSize: "16px", borderRadius: "4px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px" }}
-              >
-                <IconWhatsApp size={18} /> Order via WhatsApp Directly
-              </a>
+            <div className="storefront-product-actions">
               <Link
                 href={`/store/${store.storefront_slug}`}
-                className="public-btn-secondary"
-                style={{ padding: "12px 20px", borderRadius: "4px", textAlign: "center" }}
+                className="storefront-product-shop-link"
               >
-                Browse All Items in {store.name} →
+                Browse {store.name} and add to cart
               </Link>
+              {whatsappUrl && (
+                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="storefront-contact-link">
+                  Message the store on WhatsApp
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -465,8 +450,11 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         <section style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "4px", padding: "32px", marginBottom: "64px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "20px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-              <div className="store-avatar" style={{ width: "64px", height: "64px", fontSize: "24px" }}>
-                {store.name.charAt(0)}
+              <div className="store-avatar storefront-product-store-avatar">
+                {store.logo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={store.logo_url} alt="" />
+                ) : store.name.charAt(0)}
               </div>
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
