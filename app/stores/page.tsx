@@ -179,9 +179,20 @@ export default async function StoresDirectoryPage({
             <div className="public-stores-grid">
               {stores.map((store) => (
                 <article key={store.id} className="public-store-card">
+                  <div className="public-store-card-banner">
+                    {store.banner_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={store.banner_url} alt="" />
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
+                  </div>
                   <div className="store-card-header">
                     <div className="store-avatar">
-                      {store.name.charAt(0).toUpperCase()}
+                      {store.logo_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={store.logo_url} alt="" />
+                      ) : store.name.charAt(0).toUpperCase()}
                     </div>
                     <div className="store-meta">
                       <h3>{store.name}</h3>

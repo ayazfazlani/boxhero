@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import JsBarcode from "jsbarcode";
 import type { SaasUser } from "@/lib/saas-auth";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 
 type LabelVariant = {
@@ -201,7 +202,7 @@ export function SaasBulkLabels({ user }: { user: SaasUser }) {
         </section>
       )}
       {loading ? (
-        <section className="saas-card"><p>Loading products…</p></section>
+        <PageContentSkeleton />
       ) : data && (
         <section className="saas-card saas-bulk-label-card">
           <div className="saas-section-heading">

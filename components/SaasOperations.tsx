@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 import { POSReceipt, type POSReceiptData } from "@/components/POSReceipt";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 
 type Section = "stock-in" | "stock-out" | "adjust" | "transactions" | "analytics" | "summary";
 type Location = { id: string | number; name: string; city: string | null };
@@ -901,7 +902,7 @@ export function SaasOperations({
           <video ref={videoRef} className="saas-barcode-video" muted playsInline />
         </section>
       )}
-      {loading ? <section className="saas-card"><p>Loading store inventory…</p></section> : data && (
+      {loading ? <PageContentSkeleton /> : data && (
         <>
           {section === "summary" && (
             <section className="saas-operations-metrics">
@@ -1068,9 +1069,12 @@ export function SaasOperations({
                                 return next;
                               })}
                             />
-                            <span className="saas-stock-product-mark">
-                              {variant.product_name.slice(0, 1).toUpperCase()}
-                            </span>
+                            {variant.featured_image_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img className="saas-stock-product-mark saas-stock-product-image" src={variant.featured_image_url} alt="" />
+                            ) : (
+                              <span className="saas-stock-product-mark">{variant.product_name.slice(0, 1).toUpperCase()}</span>
+                            )}
                             <span className="saas-stock-option-name">
                               <strong>{variant.product_name}</strong>
                               <small>
@@ -1309,9 +1313,12 @@ export function SaasOperations({
                                 return next;
                               })}
                             />
-                            <span className="saas-stock-product-mark">
-                              {variant.product_name.slice(0, 1).toUpperCase()}
-                            </span>
+                            {variant.featured_image_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img className="saas-stock-product-mark saas-stock-product-image" src={variant.featured_image_url} alt="" />
+                            ) : (
+                              <span className="saas-stock-product-mark">{variant.product_name.slice(0, 1).toUpperCase()}</span>
+                            )}
                             <span className="saas-stock-option-name">
                               <strong>{variant.product_name}</strong>
                               <small>{variant.sku || displayOptions(variant.options) || "Default variant"} · Current stock {quantityLabel(currentQuantity)}</small>
@@ -1454,7 +1461,12 @@ export function SaasOperations({
                         }}
                         aria-pressed={selected}
                       >
-                        <span className="saas-stock-product-mark">{variant.product_name.slice(0, 1).toUpperCase()}</span>
+                        {variant.featured_image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img className="saas-stock-product-mark saas-stock-product-image" src={variant.featured_image_url} alt="" />
+                        ) : (
+                          <span className="saas-stock-product-mark">{variant.product_name.slice(0, 1).toUpperCase()}</span>
+                        )}
                         <span className="saas-stock-option-name">
                           <strong>{variant.product_name}</strong>
                           <small>{variant.sku || displayOptions(variant.options) || "Default variant"}</small>

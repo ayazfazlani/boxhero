@@ -164,7 +164,7 @@ export function SaasWorkspaceShell({
                 href="/platform-admin"
                 onClick={() => setMenuOpen(false)}
                 className={`saas-nav-item${pathname === "/platform-admin" ? " active" : ""}`}
-                style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 12, color: "var(--primary)", fontWeight: 700 }}
+                style={{ marginTop: 8, borderTop: "1px solid var(--border)", paddingTop: 8, color: "var(--primary)", fontWeight: 700 }}
               >
                 <span className="saas-nav-icon" aria-hidden="true">★</span>
                 Super Admin

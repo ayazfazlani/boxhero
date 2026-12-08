@@ -528,15 +528,16 @@ export function PublicStorefront({ slug }: { slug: string }) {
               const totalStock = variants.reduce((sum, v) => sum + Number(v.quantity || 0), 0);
               const minPrice = Math.min(...variants.map((v) => Number(v.price)));
               const hasMultipleVariants = variants.length > 1;
+              const productImage = main.featured_image_url || main.images[0] || null;
               const productHref = `/store/${encodeURIComponent(store.storefront_slug || slug)}/product/${encodeURIComponent(main.public_slug || main.product_id)}`;
 
               return (
                 <article key={main.product_id} className="storefront-product-card">
                   {/* Product Image */}
                   <Link href={productHref} className="prod-img-box" aria-label={`View ${main.name}`}>
-                    {main.featured_image_url ? (
+                    {productImage ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={main.featured_image_url} alt={main.name} />
+                      <img src={productImage} alt={main.name} />
                     ) : (
                       <div className="prod-img-fallback">
                         <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#a4b3a8" strokeWidth="1.5">
@@ -627,9 +628,12 @@ export function PublicStorefront({ slug }: { slug: string }) {
 
             <div className="quickview-body">
               <div className="quickview-img-side">
-                {quickViewProduct.featured_image_url ? (
+                {quickViewProduct.featured_image_url || quickViewProduct.images[0] ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={quickViewProduct.featured_image_url} alt={quickViewProduct.name} />
+                  <img
+                    src={quickViewProduct.featured_image_url || quickViewProduct.images[0]}
+                    alt={quickViewProduct.name}
+                  />
                 ) : (
                   <div className="prod-img-fallback big">
                     <IconPackage size={36} />

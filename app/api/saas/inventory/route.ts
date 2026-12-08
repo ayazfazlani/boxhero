@@ -45,6 +45,17 @@ export async function GET(request: Request) {
         [user.organization.id, storeId]
       );
       if (!store.rowCount) return null;
+      const imageTable = await saasQuery<{ available: boolean }>(
+        "SELECT to_regclass('public.product_images') IS NOT NULL AS available"
+      );
+      const productImageSelect = imageTable.rows[0].available
+        ? `COALESCE(p.featured_image_url, (
+             SELECT pi.image_url FROM product_images pi
+             WHERE pi.organization_id = p.organization_id
+               AND pi.store_id = p.store_id AND pi.product_id = p.id
+             ORDER BY pi.sort_order, pi.id LIMIT 1
+           )) AS featured_image_url`
+        : "p.featured_image_url";
 
       const [locations, variants, movements, summary, limitsBarcode, itemAnalytics] = await Promise.all([
         saasQuery(
@@ -64,7 +75,7 @@ export async function GET(request: Request) {
                   ) THEN v.barcode ELSE NULL END AS barcode,
                   v.options, v.price, v.cost, v.currency,
                   p.id AS product_id, p.name AS product_name,
-                  p.featured_image_url,
+                  ${productImageSelect},
                   p.category_name,
                   COALESCE(SUM(ib.quantity), 0) AS quantity,
                   COALESCE(jsonb_agg(jsonb_build_object(

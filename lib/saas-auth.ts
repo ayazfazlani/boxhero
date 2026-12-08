@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { withSaasTenant, saasQuery } from "@/lib/saas-db";
@@ -100,7 +101,7 @@ export async function clearSaasSession() {
   cookieStore.delete(cookieName);
 }
 
-export async function currentSaasUser(): Promise<SaasUser | null> {
+export const currentSaasUser = cache(async function currentSaasUser(): Promise<SaasUser | null> {
   const token = (await cookies()).get(cookieName)?.value;
   if (!token) return null;
 
@@ -254,4 +255,4 @@ export async function currentSaasUser(): Promise<SaasUser | null> {
       permissions,
     };
   });
-}
+});

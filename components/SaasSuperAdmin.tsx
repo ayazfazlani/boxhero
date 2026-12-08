@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
 import { SaasBlogAdmin } from "@/components/SaasBlogAdmin";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 
 type PlanFeature = { key: string; enabled: boolean; limit: number | string | null };
 type BillingPrice = { id?: number; stripePriceId: string; currency: string; interval: "month" | "year"; active: boolean };
@@ -467,7 +468,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
       {error && <div className="notice error" role="alert">{error}</div>}
       {activePanel === "blogs" ? (
         <SaasBlogAdmin />
-      ) : loading ? <section className="saas-card"><p>Loading platform data…</p></section> : data && (
+      ) : loading ? <PageContentSkeleton /> : data && (
         <>
           {activePanel === "overview" && (
             <section className="platform-admin-overview">

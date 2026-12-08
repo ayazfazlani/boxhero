@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 
 type BlogCategory = {
   id: number | string;
@@ -239,7 +240,7 @@ export function SaasBlogAdmin() {
           <button type="button" className="text-button" onClick={startCreate}>+ New post</button>
         </div>
         {loading ? (
-          <p className="muted">Loading blogs…</p>
+          <PageContentSkeleton compact />
         ) : (
           <div className="saas-admin-tenant-scroll">
             {posts.map((post) => (
@@ -249,7 +250,12 @@ export function SaasBlogAdmin() {
                 className={`saas-admin-tenant-row${String(post.id) === form.id ? " selected" : ""}`}
                 onClick={() => startEdit(post)}
               >
-                <span className="saas-catalog-product-mark">{post.title.slice(0, 1).toUpperCase()}</span>
+                {post.featured_image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="saas-catalog-product-mark saas-catalog-product-image" src={post.featured_image} alt="" />
+                ) : (
+                  <span className="saas-catalog-product-mark">{post.title.slice(0, 1).toUpperCase()}</span>
+                )}
                 <span className="saas-admin-tenant-copy">
                   <strong>{post.title}</strong>
                   <small>/{post.slug} · {displayDate(post.updated_at)}</small>

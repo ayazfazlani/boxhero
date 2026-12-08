@@ -173,6 +173,10 @@ export default async function LocaleBlogIndexPage({
 
           {featuredPost && !q && !category && (
             <div className="public-featured-blog-card">
+              {featuredPost.featured_image && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="public-featured-blog-image" src={featuredPost.featured_image} alt="" />
+              )}
               <div className="featured-blog-meta">
                 <span className="blog-badge">Featured Guide</span>
                 <span className="blog-locale-tag">{featuredPost.locale.toUpperCase()}</span>
@@ -200,6 +204,10 @@ export default async function LocaleBlogIndexPage({
             <div className="public-blog-grid">
               {(q || category ? posts : remainingPosts).map((post) => (
                 <article key={post.id} className="public-blog-card">
+                  {post.featured_image && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="public-blog-card-image" src={post.featured_image} alt="" />
+                  )}
                   <div className="blog-card-top">
                     {post.category_name && <span className="cat-tag">{post.category_name}</span>}
                     <span className="blog-locale-tag">{post.locale.toUpperCase()}</span>

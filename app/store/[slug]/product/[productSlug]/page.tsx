@@ -184,7 +184,15 @@ async function getProductData(storeSlug: string, productSlug: string) {
 
     // Related products
     const relatedRes = await saasQuery<any>(
-      `SELECT p.id, p.name, p.public_slug, p.featured_image_url, p.category_name,
+      `SELECT p.id, p.name, p.public_slug, p.category_name,
+              ${imageTable.rows[0].available
+                ? `COALESCE(p.featured_image_url, (
+                     SELECT pi.image_url FROM product_images pi
+                     WHERE pi.organization_id = p.organization_id
+                       AND pi.store_id = p.store_id AND pi.product_id = p.id
+                     ORDER BY pi.sort_order, pi.id LIMIT 1
+                   )) AS featured_image_url`
+                : "p.featured_image_url"},
               min(v.price) AS min_price, min(v.currency) AS currency
        FROM products p
        JOIN product_variants v ON v.product_id = p.id
@@ -301,6 +309,12 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <PublicNavbar />
+      {store.banner_url && (
+        <div className="storefront-product-store-banner">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={store.banner_url} alt="" />
+        </div>
+      )}
 
       <main className="public-container storefront-product-page">
         {/* Breadcrumb */}

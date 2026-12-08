@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import JsBarcode from "jsbarcode";
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 
 type Store = SaasUser["stores"][number];
 type VariantForm = {
@@ -533,7 +534,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       {notice && <div className="notice success" role="status">{notice}</div>}
       {loadError && <div className="notice error" role="alert">{loadError}</div>}
       {loading ? (
-        <section className="saas-card"><p>Loading this store’s catalog…</p></section>
+        <PageContentSkeleton />
       ) : catalog && (
         <>
           <section className="saas-catalog-summary">
@@ -579,7 +580,16 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                         className={`saas-catalog-product-button${selectedProduct?.product_id === product.product_id ? " selected" : ""}`}
                         aria-pressed={selectedProduct?.product_id === product.product_id}
                       >
-                        <span className="saas-catalog-product-mark">{product.name.slice(0, 1).toUpperCase()}</span>
+                        {product.featured_image_url || product.images[0] ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            className="saas-catalog-product-mark saas-catalog-product-image"
+                            src={product.featured_image_url || product.images[0]}
+                            alt=""
+                          />
+                        ) : (
+                          <span className="saas-catalog-product-mark">{product.name.slice(0, 1).toUpperCase()}</span>
+                        )}
                         <span className="saas-catalog-product-copy">
                           <strong>{product.name}</strong>
                           <small>{product.brand || "No brand"} · {product.variants.length} {product.variants.length === 1 ? "variant" : "variants"}</small>

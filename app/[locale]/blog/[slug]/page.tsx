@@ -204,6 +204,10 @@ export default async function LocaleBlogPostPage({
             </div>
             <h1>{post.title}</h1>
             {post.excerpt && <p className="article-lead">{post.excerpt}</p>}
+            {post.featured_image && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="public-article-featured-image" src={post.featured_image} alt="" />
+            )}
           </header>
 
           <div

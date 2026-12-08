@@ -67,6 +67,7 @@ export interface FeaturedStore {
   product_count: number;
   description: string | null;
   logo_url: string | null;
+  banner_url: string | null;
 }
 
 export interface FeaturedPost {
@@ -419,9 +420,20 @@ export function PublicLandingPage({
             <div className="public-stores-grid">
               {featuredStores.slice(0, 6).map((store) => (
                 <article key={store.id} className="public-store-card">
+                  <div className="public-store-card-banner">
+                    {store.banner_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={store.banner_url} alt="" />
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
+                  </div>
                   <div className="store-card-header">
                     <div className="store-avatar">
-                      {store.name.charAt(0).toUpperCase()}
+                      {store.logo_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={store.logo_url} alt="" />
+                      ) : store.name.charAt(0).toUpperCase()}
                     </div>
                     <div className="store-meta">
                       <h3>{store.name}</h3>
@@ -480,6 +492,10 @@ export function PublicLandingPage({
             <div className="public-blog-grid">
               {featuredPosts.slice(0, 3).map((post) => (
                 <article key={post.id} className="public-blog-card">
+                  {post.featured_image && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="public-blog-card-image" src={post.featured_image} alt="" />
+                  )}
                   <div className="blog-card-top">
                     <span className="blog-locale-tag">{post.locale.toUpperCase()}</span>
                     <span className="blog-views">

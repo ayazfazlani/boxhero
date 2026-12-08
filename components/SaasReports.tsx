@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 import { POSReceipt, type POSReceiptData, type POSReceiptItem } from "@/components/POSReceipt";
 
@@ -212,7 +213,7 @@ export function SaasReports({ user }: { user: SaasUser }) {
       )}
 
       {loading && !data ? (
-        <div className="saas-card">Loading sales reports…</div>
+        <PageContentSkeleton />
       ) : data ? (
         <>
           <section className="saas-kpi-grid">

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 import { saasCurrencies } from "@/lib/saas-currencies";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 
 type ManagementMode = "stores" | "team" | "settings";
 type Location = {
@@ -213,7 +214,11 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
             public_description: typeof row.public_description === "string" ? row.public_description : null,
             seo_title: typeof row.seo_title === "string" ? row.seo_title : null,
             seo_description: typeof row.seo_description === "string" ? row.seo_description : null,
-            featured_image_url: typeof row.featured_image_url === "string" ? row.featured_image_url : null,
+            featured_image_url: typeof row.featured_image_url === "string"
+              ? row.featured_image_url
+              : Array.isArray(row.product_images) && typeof row.product_images[0] === "string"
+                ? row.product_images[0]
+                : null,
             variants_count: variants.length,
             total_stock: totalStock,
           });
@@ -580,7 +585,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
       </header>
       {notice && <div className="notice success" role="status">{notice}</div>}
       {error && <div className="notice error" role="alert">{error}</div>}
-      {loading ? <section className="saas-card"><p>Loading your management settings…</p></section> : data && (
+      {loading ? <PageContentSkeleton /> : data && (
         <>
           {mode === "stores" && (
             <div className="saas-management-split">
@@ -598,7 +603,12 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                       onClick={() => chooseStore(store)}
                       aria-pressed={selectedStoreId === String(store.id)}
                     >
-                      <span className="saas-catalog-product-mark">{store.name.slice(0, 1).toUpperCase()}</span>
+                      {store.storefront?.logoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img className="saas-catalog-product-mark saas-catalog-product-image" src={store.storefront.logoUrl} alt="" />
+                      ) : (
+                        <span className="saas-catalog-product-mark">{store.name.slice(0, 1).toUpperCase()}</span>
+                      )}
                       <span><strong>{store.name}</strong><small>{store.category_name || categoryLabel(store.business_category)} · {store.status}</small></span>
                     </button>
                   ))}
@@ -828,7 +838,7 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                         </div>
                       )}
                       {loadingProducts ? (
-                        <p style={{ padding: "16px", color: "#78857d" }}>Loading store products…</p>
+                        <PageContentSkeleton compact />
                       ) : filteredProducts.length === 0 ? (
                         <div className="saas-empty-state" style={{ padding: "20px" }}>
                           <strong>{storeProducts.length === 0 ? "No products in this store" : "No matching products found"}</strong>
@@ -839,6 +849,10 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                           {filteredProducts.map((product) => (
                             <div className="saas-store-product-row" key={product.product_id}>
                               <div className="saas-store-product-header">
+                                {product.featured_image_url && (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img className="saas-store-product-image" src={product.featured_image_url} alt="" />
+                                )}
                                 <div className="saas-store-product-info">
                                   <strong>{product.name}</strong>
                                   <small>

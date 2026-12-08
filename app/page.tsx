@@ -37,7 +37,7 @@ export default async function HomePage() {
 
   try {
     const storesResult = await saasQuery<FeaturedStore>(`
-      SELECT s.id, s.name, s.business_category, s.default_currency, fs.slug, fs.logo_url, fs.description,
+      SELECT s.id, s.name, s.business_category, s.default_currency, fs.slug, fs.logo_url, fs.banner_url, fs.description,
              COALESCE((SELECT count(*) FROM products p WHERE p.store_id = s.id AND p.public_published = true), 0)::int as product_count,
              (SELECT city FROM store_locations l WHERE l.store_id = s.id AND l.is_default = true LIMIT 1) as city
       FROM stores s

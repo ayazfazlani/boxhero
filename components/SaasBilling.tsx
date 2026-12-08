@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 
 type PlanPrice = { stripePriceId: string; currency: string; interval: "month" | "year" };
 type Plan = {
@@ -178,7 +179,7 @@ export function SaasBilling() {
       {error && <div className="saas-billing-alert error" role="alert">{error}</div>}
       {notice && <div className="saas-billing-alert success" role="status">{notice}</div>}
       {data?.billingError && <div className="saas-billing-alert error" role="status">{data.billingError}</div>}
-      {loading && !data && <section className="saas-card"><p>Loading plan and invoice details…</p></section>}
+      {loading && !data && <PageContentSkeleton />}
 
       {data && (
         <>
