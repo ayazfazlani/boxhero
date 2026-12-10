@@ -65,8 +65,8 @@ export const publicTools: PublicTool[] = [
     name: "Barcode Scanner",
     category: "Product identification",
     summary: "Read a barcode with a compatible device camera or paste a scanner value to inspect it.",
-    metaDescription: "Scan a retail barcode with a supported browser camera or USB scanner. Camera access stays on your device.",
-    intro: "Quickly inspect a product barcode using your device camera where the browser supports Barcode Detection, or enter a value from a USB or Bluetooth scanner. Camera frames are processed in the browser and are not uploaded.",
+    metaDescription: "Scan a retail barcode with a supported browser camera or enter its value manually. Camera access stays on your device.",
+    intro: "Inspect a product barcode using your device camera where the browser supports Barcode Detection, or enter the value manually. Camera frames are processed in the browser and are not uploaded.",
     howTo: [
       "Choose Start camera and allow camera access when your browser asks.",
       "Hold one barcode steady, centered, and well lit in the camera frame.",
@@ -352,7 +352,7 @@ export const publicToolFaqs: Record<string, PublicToolFaq[]> = {
     { question: "Is the text I enter uploaded to create the QR image?", answer: "No. The QR image is generated in your browser and the entered value is not sent to a QR-code service. Anyone who scans a printed QR code can still see the content encoded in it, so do not encode private information." },
   ],
   "barcode-scanner": [
-    { question: "Why is camera scanning unavailable on my device?", answer: "Camera scanning depends on browser support for Barcode Detection, camera permissions, and a secure context such as HTTPS. If any of these are unavailable, use a USB or Bluetooth scanner that types into the manual input, or enter the code yourself." },
+    { question: "Why is camera scanning unavailable on my device?", answer: "Camera scanning depends on browser support for Barcode Detection, camera permissions, and a secure context such as HTTPS. If any of these are unavailable, enter the code manually. Some keyboard-mode scanners can fill the input, but test your device and browser setup first." },
     { question: "Does this scanner add the barcode to my inventory?", answer: "No. It only displays the value it reads in this page. The scanner does not connect to a POS catalog, change stock, or upload camera frames." },
   ],
   "sku-generator": [

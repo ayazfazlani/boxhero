@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "POS for Shops — Modern POS & Multi-Branch Inventory",
     short_name: "POS for Shops",
-    description: "High-speed retail billing, barcode scanning, multi-location stock sync, and instant customer-facing storefronts.",
+    description: "Retail sales, barcode product tools, multi-location stock management, and customer-facing online storefronts.",
     start_url: "/",
     display: "standalone",
     background_color: "#ffffff",

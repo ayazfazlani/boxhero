@@ -36,7 +36,7 @@ export const publicFeatures: PublicFeature[] = [
       {
         title: "Checkout built for busy counters",
         description: "Search the catalog or scan a barcode to add products and variants to a sale without slowing down the queue.",
-        bullets: ["Product and variant lookup", "Barcode scanner support", "Clear sale totals and receipts"],
+        bullets: ["Product and variant lookup", "Barcode scan workflow", "Clear sale totals and receipts"],
       },
       {
         title: "Sales and stock stay connected",
@@ -48,7 +48,7 @@ export const publicFeatures: PublicFeature[] = [
       {
         title: "A practical point-of-sale workflow",
         paragraphs: [
-          "A retail point-of-sale system should help a cashier move from product lookup to a completed sale without losing track of what was sold. In POS for Shops, staff can search the catalog or use a compatible barcode scanner to find an item, choose the relevant variant, review the sale, and record the transaction. This gives a small shop a repeatable checkout process instead of relying on handwritten totals or separate records.",
+          "A retail point-of-sale system should help a cashier move from product lookup to a completed sale without losing track of what was sold. In POS for Shops, staff can search the catalog or use the barcode scan workflow to find an item, choose the relevant variant, review the sale, and record the transaction. This gives a small shop a repeatable checkout process instead of relying on handwritten totals or separate records.",
           "Product variants matter at the register: a clothing shop may sell several sizes of one design, while an electronics retailer may distinguish models or colors. Keeping those items organized in the catalog helps staff select the right product and gives managers clearer sales and stock records. Set up product names, prices, and variant information before inviting the team to use the register.",
         ],
       },
@@ -63,7 +63,7 @@ export const publicFeatures: PublicFeature[] = [
     faqs: [
       {
         question: "Can a retail POS system work with a barcode scanner?",
-        answer: "POS for Shops supports standard USB and Bluetooth scanners that enter barcode values like keyboard input. Assign barcodes to the right product variants and test your scanner and browser setup before using it for live checkout.",
+        answer: "Keyboard-mode USB or Bluetooth scanners are the intended setup, but compatibility depends on the scanner, device, and browser. Test your exact hardware in the register before relying on it for live checkout.",
       },
       {
         question: "Does the POS automatically track the items sold?",
@@ -133,8 +133,8 @@ export const publicFeatures: PublicFeature[] = [
     sections: [
       {
         title: "Scan products at checkout",
-        description: "Use compatible USB or Bluetooth scanners that enter barcode values like a keyboard to find matching products.",
-        bullets: ["Quick barcode product lookup", "Barcode assignment to variants", "A smoother checkout workflow"],
+        description: "Barcode lookup is designed for keyboard-mode scanners, but confirm compatibility with your device and browser before relying on it at checkout.",
+        bullets: ["Quick barcode product lookup", "Barcode assignment to variants", "Test hardware before rollout"],
       },
       {
         title: "Prepare product labels",
@@ -147,7 +147,7 @@ export const publicFeatures: PublicFeature[] = [
         title: "Make scanning useful at the counter",
         paragraphs: [
           "A barcode is a quick way to identify a specific item, but the scan only helps when it matches the right product or variant in your catalog. Add the barcode to the appropriate variant, then scan it in the register to confirm that the expected item appears. This is especially useful for products with similar names, packaged goods, and retail assortments where staff need a fast, consistent lookup method.",
-          "Most USB and Bluetooth scanners work by typing the scanned value into the focused field, much like a keyboard. That makes compatibility straightforward, but the browser, scanner mode, and register input still need to be tested together. Check that the cursor is in the correct field, scan several examples, and include products with variants in your test before relying on scanning during busy periods.",
+          "Some USB and Bluetooth scanners send scanned values as keyboard input. Compatibility depends on the scanner mode, browser, and register input, so treat an untested device as unverified. Check that the cursor is in the correct field, scan several examples, and include products with variants in your test before relying on scanning during busy periods.",
         ],
       },
       {
@@ -161,7 +161,7 @@ export const publicFeatures: PublicFeature[] = [
     faqs: [
       {
         question: "Do I need a special barcode scanner?",
-        answer: "A standard USB or Bluetooth scanner that sends barcode values as keyboard input is supported in the usual workflow. Check the scanner documentation and test it with your device and browser before purchase or rollout.",
+        answer: "USB or Bluetooth scanners that send barcode values as keyboard input are the intended setup, but compatibility depends on the device and browser. Test your scanner with the register before purchase or rollout.",
       },
       {
         question: "Should each product variant have its own barcode?",
@@ -203,7 +203,7 @@ export const publicFeatures: PublicFeature[] = [
         title: "Use WhatsApp for product enquiries",
         paragraphs: [
           "For retailers who already speak with customers through WhatsApp, product enquiry links can make the first message more specific. A shopper can start a conversation about an item, and staff can confirm availability, answer questions, and arrange the next step directly with the customer. This can complement an in-person shop without requiring the retailer to operate a separate ecommerce catalog.",
-          "Set expectations clearly: the storefront supports browsing and WhatsApp enquiries, but it is not an online payment gateway or an automated order-fulfillment service. Staff should confirm the final price, availability, delivery or pickup arrangements, and payment method directly. The related inventory and multi-store pages cover catalog upkeep and location operations.",
+          "Customers can submit an online order request or open WhatsApp with their cart details prefilled. The storefront is not an online payment gateway or automated fulfillment service. Staff should confirm final availability, delivery or pickup arrangements, and payment method directly. The related inventory and multi-store pages cover catalog upkeep and location operations.",
         ],
       },
     ],

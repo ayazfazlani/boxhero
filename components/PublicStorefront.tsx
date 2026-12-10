@@ -11,7 +11,9 @@ import {
   IconCheckCircle,
   IconPackage,
   IconSearch,
+  IconWhatsApp,
 } from "@/components/icons/PublicIcons";
+import { buildStorefrontWhatsAppOrderUrl } from "@/lib/storefront-whatsapp";
 
 interface StockLocationBalance {
   location_id: number | string;
@@ -124,6 +126,22 @@ export function PublicStorefront({ slug }: { slug: string }) {
     metaDescription.setAttribute("content", data.store.seo_description || data.store.description?.replace(/<[^>]*>/g, "").slice(0, 160) || `Shop online at ${data.store.name}.`);
     if (!metaDescription.parentElement) document.head.appendChild(metaDescription);
   }, [data]);
+
+  useEffect(() => {
+    if (!cartDrawerOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCartDrawerOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [cartDrawerOpen]);
 
   // Distinct categories
   const categories = useMemo(() => {
@@ -246,6 +264,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
           name: customerName,
           email: customerEmail,
           phone: customerPhone,
+          deliveryInstructions: customerAddress,
           locationId: checkoutLocationId,
           items: cartItems.map((item) => ({
             variantId: Number(item.variant.variant_id),
@@ -255,7 +274,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not place order.");
-      setOrderConfirmation(`Order #${result.orderNumber} placed successfully! The store has been notified.`);
+      setOrderConfirmation(`Order #${result.orderNumber} was received. The store will confirm availability, delivery or pickup, and payment details.`);
       setCart({});
       setCustomerName("");
       setCustomerEmail("");
@@ -292,6 +311,27 @@ export function PublicStorefront({ slug }: { slug: string }) {
 
   const { store, locations } = data;
   const currency = store.default_currency || "PKR";
+  const selectedLocation = locations.find((location) => String(location.id) === checkoutLocationId);
+  const whatsappOrderUrl = buildStorefrontWhatsAppOrderUrl({
+    phone: store.whatsapp_phone || "",
+    storeName: store.name,
+    items: cartItems.map(({ variant, quantity }) => ({
+      name: variant.name,
+      options: Object.entries(variant.options || {}).map(([key, value]) => `${key}: ${value}`),
+      quantity,
+      unitPrice: Number(variant.price),
+      currency: variant.currency || currency,
+    })),
+    subtotal: cartTotal,
+    currency,
+    locationName: selectedLocation
+      ? [selectedLocation.name, selectedLocation.city].filter(Boolean).join(" · ")
+      : undefined,
+    customerName,
+    customerPhone,
+    customerEmail,
+    deliveryInstructions: customerAddress,
+  });
   const socialLinkLabels: Record<string, string> = {
     website: "Website",
     instagram: "Instagram",
@@ -342,17 +382,26 @@ export function PublicStorefront({ slug }: { slug: string }) {
       {/* Top Banner Navigation Bar */}
       <header className="public-storefront-topbar">
         <div className="storefront-topbar-inner">
-          <Link href="/stores" className="back-to-directory">
-            ← Stores Directory
-          </Link>
+          <div className="storefront-brand-lockup">
+            <Link href="/" className="storefront-platform-brand" aria-label="POS for Shops home">
+              <span className="storefront-platform-brand-mark"><IconStore size={18} /></span>
+              <span>
+                <strong>POS for Shops</strong>
+                <small>Storefront</small>
+              </span>
+            </Link>
+            <span className="storefront-topbar-divider" aria-hidden="true" />
+            <span className="storefront-topbar-store-name">{store.name}</span>
+          </div>
           <div className="storefront-topbar-actions">
+            <Link href="/stores" className="storefront-directory-link">Browse stores</Link>
             <button
               type="button"
               className="storefront-cart-trigger"
               onClick={() => setCartDrawerOpen(true)}
-              aria-label="Open Shopping Cart"
+              aria-label={`Open cart${cartCount > 0 ? `, ${cartCount} items` : ""}`}
             >
-              <IconCart size={16} /> Cart
+              <IconCart size={18} /> <span>Cart</span>
               {cartCount > 0 && <span className="cart-badge">{cartCount}</span>}
             </button>
           </div>
@@ -371,19 +420,22 @@ export function PublicStorefront({ slug }: { slug: string }) {
 
         <div className="storefront-hero-card">
           <div className="storefront-avatar">
-            {store.logo_url ? (
+            <span aria-hidden="true">{store.name.charAt(0).toUpperCase()}</span>
+            {store.logo_url && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={store.logo_url} alt={store.name} />
-            ) : (
-              <span>{store.name.charAt(0).toUpperCase()}</span>
+              <img
+                src={store.logo_url}
+                alt={store.name}
+                onError={(event) => {
+                  event.currentTarget.style.display = "none";
+                }}
+              />
             )}
           </div>
           <div className="storefront-info">
             <div className="storefront-title-row">
               <h1>{store.name}</h1>
-              <span className="storefront-status-badge">
-                <span className="mockup-online-dot" /> Open & Accepting Orders
-              </span>
+              <span className="storefront-status-badge">Official storefront</span>
             </div>
             <div className="storefront-meta-tags">
               <span className="meta-tag">{store.category_name || store.business_category}</span>
@@ -728,9 +780,18 @@ export function PublicStorefront({ slug }: { slug: string }) {
       {/* Cart Drawer Slide-Over */}
       {cartDrawerOpen && (
         <div className="modal-backdrop cart-drawer-backdrop" onClick={() => setCartDrawerOpen(false)}>
-          <aside className="cart-drawer-panel" onClick={(e) => e.stopPropagation()}>
+          <aside
+            className="cart-drawer-panel open"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cart-drawer-title"
+            onClick={(e) => e.stopPropagation()}
+          >
             <header className="cart-drawer-header">
-              <h3>Shopping Cart ({cartCount})</h3>
+              <div>
+                <span className="cart-drawer-eyebrow">YOUR ORDER</span>
+                <h2 id="cart-drawer-title">Shopping cart <span>({cartCount})</span></h2>
+              </div>
               <button type="button" className="icon-button" onClick={() => setCartDrawerOpen(false)} aria-label="Close">
                 <IconClose size={18} />
               </button>
@@ -772,6 +833,14 @@ export function PublicStorefront({ slug }: { slug: string }) {
                 <div className="cart-items-list">
                   {cartItems.map(({ variant, quantity }) => (
                     <div key={variant.variant_id} className="cart-item-row">
+                      <div className="cart-item-image">
+                        {variant.featured_image_url || variant.images[0] ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={variant.featured_image_url || variant.images[0]} alt="" />
+                        ) : (
+                          <IconPackage size={20} />
+                        )}
+                      </div>
                       <div className="cart-item-info">
                         <strong>{variant.name}</strong>
                         {Object.keys(variant.options).length > 0 && (
@@ -788,6 +857,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
                         <button
                           type="button"
                           onClick={() => updateQuantity(variant.variant_id, quantity - 1, Number(variant.quantity))}
+                          aria-label={`Decrease ${variant.name} quantity`}
                         >
                           −
                         </button>
@@ -795,6 +865,8 @@ export function PublicStorefront({ slug }: { slug: string }) {
                         <button
                           type="button"
                           onClick={() => updateQuantity(variant.variant_id, quantity + 1, Number(variant.quantity))}
+                          disabled={quantity >= Number(variant.quantity)}
+                          aria-label={`Increase ${variant.name} quantity`}
                         >
                           +
                         </button>
@@ -817,10 +889,14 @@ export function PublicStorefront({ slug }: { slug: string }) {
                   <span>Subtotal:</span>
                   <strong>{currency} {cartTotal.toLocaleString()}</strong>
                 </div>
+                <p className="cart-subtotal-note">Delivery charges and taxes, if any, are confirmed by the store.</p>
 
-                {/* Instant Checkout Form */}
                 <form className="cart-checkout-form" onSubmit={(e) => void handlePlaceOrder(e)}>
-                  <h4>Checkout & Delivery Details</h4>
+                  <div className="cart-checkout-heading">
+                    <span className="cart-drawer-eyebrow">CHECKOUT</span>
+                    <h3>How would you like to order?</h3>
+                    <p>Name and phone are required for an online request. Add them here if you also want them included in your WhatsApp message.</p>
+                  </div>
 
                   {error && <div className="notice error">{error}</div>}
 
@@ -883,12 +959,37 @@ export function PublicStorefront({ slug }: { slug: string }) {
                     />
                   </label>
 
+                  {whatsappOrderUrl ? (
+                    <a
+                      className="cart-whatsapp-order"
+                      href={whatsappOrderUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <IconWhatsApp size={19} />
+                      <span>Send order via WhatsApp</span>
+                    </a>
+                  ) : (
+                    <p className="cart-whatsapp-unavailable">
+                      WhatsApp ordering isn’t configured for this store. You can still submit an online order request below.
+                    </p>
+                  )}
+                  {whatsappOrderUrl && (
+                    <p className="cart-order-note">
+                      WhatsApp opens with your cart details ready. Review the message and tap Send; the store will confirm availability and payment.
+                    </p>
+                  )}
+
+                  <div className="cart-order-divider"><span>or submit an order request</span></div>
+                  <p className="cart-order-note">
+                    The store will follow up to confirm fulfillment and payment. This does not process an online payment.
+                  </p>
                   <button
                     type="submit"
-                    className="public-btn-primary full-width"
+                    className="public-btn-primary full-width cart-online-order"
                     disabled={checkoutBusy}
                   >
-                    {checkoutBusy ? "Placing Order…" : `Place Order (${currency} ${cartTotal.toLocaleString()})`}
+                    {checkoutBusy ? "Submitting…" : `Submit order request · ${currency} ${cartTotal.toLocaleString()}`}
                   </button>
                 </form>
               </div>

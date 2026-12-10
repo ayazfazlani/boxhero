@@ -1,20 +1,45 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { saasQuery } from "@/lib/saas-db";
+import { getStoreDirectoryRobots } from "@/lib/store-directory-seo";
+import { getSiteUrl } from "@/lib/site-url";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
 import { IconPin } from "@/components/icons/PublicIcons";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+const baseMetadata: Metadata = {
   title: "Public Stores Directory — Browse Retail & Boutique Stores | POS for Shops",
   description: "Browse verified retail shops, fashion boutiques, mobile stores, and pharmacies powered by POS for Shops. Explore live online catalogs and place orders.",
   openGraph: {
     title: "Public Stores Directory | POS for Shops",
     description: "Discover local stores, clothing boutiques, and electronics shops powered by POS for Shops.",
+    url: `${getSiteUrl()}/stores`,
   },
 };
+
+type StoresSearchParams = {
+  category?: string | string[];
+  city?: string | string[];
+  q?: string | string[];
+};
+
+function firstSearchParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<StoresSearchParams>;
+}): Promise<Metadata> {
+  const params = await searchParams;
+  return {
+    ...baseMetadata,
+    ...getStoreDirectoryRobots(params),
+  };
+}
 
 interface PublicStoreCard {
   id: number;
@@ -34,9 +59,12 @@ interface PublicStoreCard {
 export default async function StoresDirectoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; city?: string; q?: string }>;
+  searchParams: Promise<StoresSearchParams>;
 }) {
-  const { category, city, q } = await searchParams;
+  const search = await searchParams;
+  const category = firstSearchParam(search.category);
+  const city = firstSearchParam(search.city);
+  const q = firstSearchParam(search.q);
 
   let query = `
     SELECT s.id, s.name, s.business_category, s.category_name, s.default_currency,

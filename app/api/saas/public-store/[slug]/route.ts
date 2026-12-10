@@ -156,10 +156,12 @@ export async function POST(
     const name = typeof value.name === "string" ? value.name.trim() : "";
     const email = typeof value.email === "string" ? value.email.trim() : "";
     const phone = typeof value.phone === "string" ? value.phone.trim() : "";
+    const deliveryInstructions =
+      typeof value.deliveryInstructions === "string" ? value.deliveryInstructions.trim() : "";
     const locationId = safePositive(value.locationId);
     const items = Array.isArray(value.items) ? value.items : [];
     if (!name || name.length > 120 || email.length > 255 || phone.length > 40 ||
-        !locationId || items.length < 1 || items.length > 100) {
+        deliveryInstructions.length > 500 || !locationId || items.length < 1 || items.length > 100) {
       return fail(400, "Enter your name, choose a location, and add at least one item.");
     }
 
@@ -205,7 +207,8 @@ export async function POST(
            LEFT JOIN inventory_balances ib ON ib.organization_id = v.organization_id
              AND ib.store_id = v.store_id AND ib.location_id = $3 AND ib.variant_id = v.id
            WHERE v.organization_id = $1 AND v.store_id = $2
-             AND v.id = ANY($4::bigint[]) AND v.active = true AND p.status = 'active'
+             AND v.id = ANY($4::bigint[]) AND v.active = true
+             AND p.status = 'active' AND p.public_published = true
            FOR UPDATE OF v, ib`,
           [organizationId, storeId, locationId, variantIds]
         );
@@ -245,10 +248,19 @@ export async function POST(
         const order = await saasQuery<{ id: string }>(
           `INSERT INTO orders(
              organization_id, store_id, location_id, customer_id, order_number,
-             source, status, currency, subtotal, tax_total, total
-           ) VALUES ($1, $2, $3, $4, $5, 'storefront', 'pending', $6, $7, 0, $7)
+             source, status, currency, subtotal, tax_total, total, notes
+           ) VALUES ($1, $2, $3, $4, $5, 'storefront', 'pending', $6, $7, 0, $7, $8)
            RETURNING id`,
-          [organizationId, storeId, locationId, Number(customer.rows[0].id), orderNumber, currency, subtotal]
+          [
+            organizationId,
+            storeId,
+            locationId,
+            Number(customer.rows[0].id),
+            orderNumber,
+            currency,
+            subtotal,
+            deliveryInstructions ? `Delivery instructions: ${deliveryInstructions}` : null,
+          ]
         );
 
         for (const line of orderLines) {

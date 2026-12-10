@@ -30,7 +30,7 @@ export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleC
               </div>
             </Link>
             <p className="public-footer-bio">
-              Modern cloud point-of-sale, multi-branch inventory tracking, hardware barcode scanning, and instant customer webshops for growing retail shops.
+              Modern cloud point-of-sale, multi-branch inventory tracking, barcode product tools, and instant customer webshops for growing retail shops.
             </p>
             <div className="public-footer-badges">
               <span className="public-badge-pill">

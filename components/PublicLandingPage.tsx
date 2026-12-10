@@ -105,7 +105,7 @@ export function PublicLandingPage({
     },
     {
       q: "How does the tenant online storefront work?",
-      a: "When you create a store, you instantly get a custom public webshop (e.g., /store/your-shop). You choose which products to make public, and customers can browse, select options, and place orders directly to your dashboard or your WhatsApp.",
+      a: "Publish selected products on your store page. Customers can add items and variants to a cart, submit an order request to your dashboard, or open a prefilled WhatsApp message to review and send. Online payment is not processed by the storefront.",
     },
     {
       q: "Can I manage multiple locations or warehouses?",
@@ -113,7 +113,7 @@ export function PublicLandingPage({
     },
     {
       q: "Can I use physical USB and Bluetooth barcode scanners?",
-      a: "Yes! POS for Shops works seamlessly with all standard USB and wireless Bluetooth barcode scanners. Hardware scanners type barcode data directly like a keyboard, immediately finding and adding items to the register without touching the mouse. You can also print barcode labels directly from the system.",
+      a: "Keyboard-mode USB or Bluetooth scanners are the intended setup, but compatibility depends on the scanner, device, and browser. Test your exact hardware with the register before purchase or rollout. You can print barcode labels from the system.",
     },
     {
       q: "Does it support receipt thermal printers and cash drawers?",
@@ -125,7 +125,7 @@ export function PublicLandingPage({
     },
     {
       q: "How can customers order on WhatsApp?",
-      a: "Every product card on your public storefront includes a 1-click 'Order on WhatsApp' button. When clicked, it opens WhatsApp with a pre-formatted message detailing the exact product, variant, quantity, and price.",
+      a: "Customers add products and variants to their cart, then choose 'Send order via WhatsApp'. WhatsApp opens with the items, quantities, selected location, and subtotal prefilled. The customer reviews and sends the message, and the store confirms availability and payment.",
     },
   ];
 
@@ -232,7 +232,7 @@ export function PublicLandingPage({
                 label: t.categories.general,
                 icon: <IconCart size={18} />,
                 headline: "Fast counter checkout for grocery, marts & everyday retail",
-                desc: "Ring up hundreds of SKUs per shift with USB/Bluetooth barcode scanning, instant cash/mobile wallet/bank transfer billing, and multi-register stock control.",
+                desc: "Find products quickly, record cash/mobile wallet/bank transfer sales, and manage stock across registers and locations.",
                 bullets: ["58mm, 76mm, 80mm & custom thermal bill printing", "A4, A5 & US Letter invoices", "Browser print dialog for supported USB, network & Bluetooth printers"],
                 href: "/stores?category=general_retail",
                 cta: "Explore general stores",
@@ -358,7 +358,7 @@ export function PublicLandingPage({
               <p>{t.features.storefrontDesc}</p>
               <div className="bento-pill-row">
                 <span>Custom Store URL</span>
-                <span>1-Click WhatsApp Order</span>
+                <span>Cart-to-WhatsApp Orders</span>
                 <span>Live Stock Sync</span>
               </div>
               <Link href="/features/online-store" className="public-feature-more">Explore online stores →</Link>

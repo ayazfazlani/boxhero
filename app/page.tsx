@@ -9,20 +9,20 @@ export const dynamic = "force-dynamic";
 const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
-  title: "POS for Shops — Modern Retail POS & Multi-Store Inventory Management Software",
-  description: "Cloud POS and retail inventory software for shops: barcode billing, multi-store stock transfers, online storefronts, and sales analytics.",
+  title: "POS System for Retail Shops | POS for Shops",
+  description: "Manage retail sales, inventory, and multiple shop locations with POS for Shops. Explore stock control, online storefronts, and a free plan for small businesses.",
   keywords: ["POS for Shops", "POS system", "inventory management", "retail POS", "small business billing", "multi-store inventory", "WhatsApp ordering storefront"],
   openGraph: {
-    title: "POS for Shops — Modern Retail POS & Inventory Software",
-    description: "Replace clunky registers and spreadsheets with POS for Shops. High-speed billing, real-time inventory, and instant online storefronts.",
+    title: "POS System for Retail Shops | POS for Shops",
+    description: "Manage retail sales, inventory, and multiple shop locations with POS for Shops. Explore stock control, online storefronts, and a free plan for small businesses.",
     type: "website",
     url: siteUrl,
     siteName: "POS for Shops",
   },
   twitter: {
     card: "summary_large_image",
-    title: "POS for Shops — Modern Retail POS & Multi-Store Inventory",
-    description: "Cloud POS, multi-location inventory tracking, and custom webshops for modern retail shops.",
+    title: "POS System for Retail Shops | POS for Shops",
+    description: "Manage retail sales, inventory, and multiple shop locations. Explore online storefronts and a free plan for small businesses.",
   },
   alternates: {
     canonical: siteUrl,
