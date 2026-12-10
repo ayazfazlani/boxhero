@@ -39,6 +39,41 @@ test("signup accepts a simple eight-character password with confirmation", () =>
   assert.equal(parsed.password, "12345678");
 });
 
+test("signup accepts an optional WhatsApp number and normalizes it with its country code", () => {
+  const withoutNumber = parseOnboardingInput(validInput);
+  assert.equal(withoutNumber.whatsappPhone, null);
+
+  const withNumber = parseOnboardingInput({
+    ...validInput,
+    whatsappCountryCode: "+92",
+    whatsappNumber: "300 123-4567",
+  });
+  assert.equal(withNumber.whatsappPhone, "+923001234567");
+});
+
+test("signup rejects a WhatsApp number without a valid country code or number format", () => {
+  assert.throws(
+    () => parseOnboardingInput({ ...validInput, whatsappNumber: "3001234567" }),
+    /country calling code/
+  );
+  assert.throws(
+    () => parseOnboardingInput({
+      ...validInput,
+      whatsappCountryCode: "+92",
+      whatsappNumber: "support3001234567",
+    }),
+    /valid WhatsApp number/
+  );
+  assert.throws(
+    () => parseOnboardingInput({
+      ...validInput,
+      whatsappCountryCode: "+1",
+      whatsappNumber: "555",
+    }),
+    /8–15 digits/
+  );
+});
+
 test("signup rejects passwords shorter than eight characters", () => {
   assert.throws(
     () => parseOnboardingInput({

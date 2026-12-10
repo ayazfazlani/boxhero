@@ -36,6 +36,7 @@ export type SaasUser = {
   id: number;
   name: string;
   email: string;
+  emailVerified: boolean;
   isPlatformAdmin: boolean;
   organization: {
     id: number;
@@ -230,6 +231,7 @@ export const currentSaasUser = cache(async function currentSaasUser(): Promise<S
       id: Number(account.id),
       name: account.name,
       email: account.email,
+      emailVerified: Boolean(account.email_verified_at),
       isPlatformAdmin: isSaasPlatformAdmin(
         account.email,
         Boolean(account.email_verified_at),

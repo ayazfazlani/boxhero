@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
@@ -7,6 +8,7 @@ import { saasCurrencies } from "@/lib/saas-currencies";
 import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 
 type ManagementMode = "stores" | "team" | "settings";
+export type StoreManagementSection = "details" | "locations" | "storefront" | "product-seo";
 type Location = {
   id: string | number;
   name: string;
@@ -90,6 +92,17 @@ const categories = [
   ["pharmacy", "Pharmacy"], ["hotel", "Hotel & hospitality"], ["other", "Other"],
 ];
 
+const storeSectionLinks: Array<{
+  id: StoreManagementSection;
+  label: string;
+  icon: string;
+}> = [
+  { id: "details", label: "Store details", icon: "⌂" },
+  { id: "locations", label: "Locations", icon: "⌖" },
+  { id: "storefront", label: "Public storefront", icon: "▣" },
+  { id: "product-seo", label: "Product SEO", icon: "▤" },
+];
+
 const blankLocation = () => ({
   name: "Main location",
   countryCode: "US",
@@ -101,7 +114,15 @@ const blankLocation = () => ({
   timezone: "UTC",
 });
 
-export function SaasManagement({ user, mode }: { user: SaasUser; mode: ManagementMode }) {
+export function SaasManagement({
+  user,
+  mode,
+  storeSection = "details",
+}: {
+  user: SaasUser;
+  mode: ManagementMode;
+  storeSection?: StoreManagementSection;
+}) {
   const { selectedStoreId: globalStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
   const [data, setData] = useState<ManagementData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -571,11 +592,18 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
     return `${active}${limit === null || limit === undefined ? "" : ` / ${limit}`}`;
   }, [data?.limits.members, data?.members]);
 
-  const pageInfo = {
-    stores: ["Stores & locations", "Manage store profiles, access, and inventory locations."],
-    team: ["Team & permissions", "Add verified accounts, assign store roles, and configure permissions."],
-    settings: ["Business settings", "Update organization-wide business preferences."],
-  }[mode];
+  const storePageInfo = {
+    details: ["Store details", "Manage store profiles and create new stores."],
+    locations: ["Store locations", "Manage branches, addresses, and time zones."],
+    storefront: ["Public storefront", "Configure your public shop and customer-facing details."],
+    "product-seo": ["Product SEO", "Manage product visibility and public search details."],
+  }[storeSection];
+  const pageInfo = mode === "stores"
+    ? storePageInfo
+    : {
+      team: ["Team & permissions", "Add verified accounts, assign store roles, and configure permissions."],
+      settings: ["Business settings", "Update organization-wide business preferences."],
+    }[mode];
 
   return (
     <div className="saas-shell saas-management-page">
@@ -614,11 +642,26 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                   ))}
                   {!data.stores.length && <div className="saas-empty-state"><strong>No stores available</strong></div>}
                 </div>
+                <nav className="saas-store-section-nav" aria-label="Store settings">
+                  <span className="saas-store-section-heading">SELECTED STORE</span>
+                  {storeSectionLinks.map(({ id, label, icon }) => (
+                    <Link
+                      key={id}
+                      href={`/app/stores?section=${id}`}
+                      className={`saas-inner-nav-item${storeSection === id ? " active" : ""}`}
+                      aria-current={storeSection === id ? "page" : undefined}
+                    >
+                      <span aria-hidden="true">{icon}</span>
+                      {label}
+                    </Link>
+                  ))}
+                </nav>
               </section>
               <section className="saas-card saas-management-detail">
                 {canManageSelectedStore && selectedStore ? (
                   <>
-                    <div className="saas-panel-heading"><strong>Store settings</strong><span>{selectedStore.slug}</span></div>
+                    <div className="saas-panel-heading"><strong>{selectedStore.name}</strong><span>{selectedStore.slug}</span></div>
+                    {storeSection === "details" && (
                     <form className="saas-admin-form" onSubmit={(event) => void submitAction(event, {
                       action: "store.update", storeId: selectedStore.id, ...storeForm,
                     })}>
@@ -641,7 +684,8 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                       </select></label>
                       <button className="button primary" disabled={busy}>Save store</button>
                     </form>
-                    <div className="saas-location-manager">
+                    )}
+                    {storeSection === "locations" && <div className="saas-location-manager">
                       <div className="saas-panel-heading"><strong>Locations</strong><span>{selectedStore.locations.length}{data.limits.locations === null || data.limits.locations === undefined ? "" : ` / ${data.limits.locations}`}</span></div>
                       {selectedStore.locations.map((location) => (
                         <button
@@ -688,8 +732,8 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                         <label>Time zone<input required value={newLocationForm.timezone} onChange={(event) => setNewLocationForm({ ...newLocationForm, timezone: event.target.value })} /></label>
                         <button className="button" disabled={busy || locationLimitReached}>Add location</button>
                       </form>
-                    </div>
-                    <section className="saas-public-store-manager">
+                    </div>}
+                    {storeSection === "storefront" && <section className="saas-public-store-manager">
                       <div className="saas-panel-heading"><strong>Public store</strong><span>{selectedStore.storefront ? "Configured" : "Not created"}</span></div>
                       {!data.features.public_store ? (
                         <p className="saas-plan-limit-note">Public storefront creation is not included in your active plan.</p>
@@ -775,8 +819,8 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                           )}
                         </>
                       )}
-                    </section>
-                    <section className="saas-store-products-manager">
+                    </section>}
+                    {storeSection === "product-seo" && <section className="saas-store-products-manager">
                       <div className="saas-panel-heading">
                         <strong>Store products & online visibility</strong>
                         <span>{storeProducts.length} items ({storeProducts.filter((p) => p.public_published).length} public)</span>
@@ -977,13 +1021,13 @@ export function SaasManagement({ user, mode }: { user: SaasUser; mode: Managemen
                           ))}
                         </div>
                       )}
-                    </section>
+                    </section>}
                   </>
                 ) : (
                   <div className="saas-empty-state"><strong>Select a store you can manage</strong><span>Store permissions are limited to your assigned stores.</span></div>
                 )}
               </section>
-              {canManageOrganization && (
+              {canManageOrganization && storeSection === "details" && (
                 <section className="saas-card saas-wide">
                   <h2>Create a store</h2>
                   {(storeLimitReached || locationLimitReached) && (

@@ -33,6 +33,7 @@ export type OnboardingInput = {
   category: BusinessCategory;
   currency: string;
   countryCode: string;
+  whatsappPhone: string | null;
   province?: string | null;
   city?: string | null;
   area?: string | null;
@@ -92,6 +93,14 @@ export function parseOnboardingInput(value: unknown): OnboardingInput {
     typeof body.currency === "string" ? body.currency.toUpperCase() : "USD";
   const countryCode =
     typeof body.countryCode === "string" ? body.countryCode.toUpperCase() : "US";
+  const whatsappCountryCode =
+    typeof body.whatsappCountryCode === "string"
+      ? body.whatsappCountryCode.trim()
+      : "";
+  const whatsappNumber =
+    typeof body.whatsappNumber === "string" ? body.whatsappNumber.trim() : "";
+  const whatsappDigits = whatsappNumber.replace(/\D/g, "");
+  let whatsappPhone: string | null = null;
   const timezone =
     body.timezone === undefined
       ? "UTC"
@@ -132,6 +141,21 @@ export function parseOnboardingInput(value: unknown): OnboardingInput {
   if (!/^[A-Z]{2}$/.test(countryCode)) {
     throw new OnboardingError("Choose a valid two-letter country code.", 400);
   }
+  if (whatsappNumber) {
+    if (!/^\+\d{1,4}$/.test(whatsappCountryCode)) {
+      throw new OnboardingError("Choose a WhatsApp country calling code.", 400);
+    }
+    if (!/^[\d\s().-]+$/.test(whatsappNumber)) {
+      throw new OnboardingError("Enter a valid WhatsApp number.", 400);
+    }
+    whatsappPhone = `${whatsappCountryCode}${whatsappDigits}`;
+    if (!/^\+\d{8,15}$/.test(whatsappPhone)) {
+      throw new OnboardingError(
+        "WhatsApp number must contain 8–15 digits including the country calling code.",
+        400
+      );
+    }
+  }
   try {
     new Intl.DateTimeFormat("en", { timeZone: timezone });
   } catch {
@@ -149,6 +173,7 @@ export function parseOnboardingInput(value: unknown): OnboardingInput {
     category: category as BusinessCategory,
     currency,
     countryCode,
+    whatsappPhone,
     province: optionalText(body.province, "Province"),
     city: optionalText(body.city, "City"),
     area: optionalText(body.area, "Area"),
@@ -185,10 +210,16 @@ export async function createSaasAccount(input: OnboardingInput) {
   try {
     return await saasTransaction(async () => {
       const owner = await saasQuery<{ id: string }>(
-        `INSERT INTO users(name, email, password, email_verified_at)
-         VALUES ($1, $2, $3, CASE WHEN $4 THEN now() ELSE NULL END)
+        `INSERT INTO users(name, email, password, email_verified_at, whatsapp_phone)
+         VALUES ($1, $2, $3, CASE WHEN $4 THEN now() ELSE NULL END, $5)
          RETURNING id`,
-        [input.ownerName, input.email, passwordHash, activateForDevelopment]
+        [
+          input.ownerName,
+          input.email,
+          passwordHash,
+          activateForDevelopment,
+          input.whatsappPhone,
+        ]
       );
       const userId = Number(owner.rows[0].id);
       const sequence = await saasQuery<{ id: string }>(

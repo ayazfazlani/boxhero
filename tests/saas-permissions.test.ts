@@ -6,6 +6,7 @@ const user: SaasUser = {
   id: 8,
   name: "Team member",
   email: "member@example.test",
+  emailVerified: true,
   isPlatformAdmin: false,
   organization: {
     id: 4,

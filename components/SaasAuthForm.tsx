@@ -24,27 +24,61 @@ const registrationFields = {
   passwordConfirmation: "",
   tenantSubdomain: "",
   category: "general_retail",
+  whatsappCountryCode: "",
+  whatsappNumber: "",
 };
+
+const whatsappCountryCodes = [
+  ["US / Canada", "+1"],
+  ["United Kingdom", "+44"],
+  ["Pakistan", "+92"],
+  ["India", "+91"],
+  ["United Arab Emirates", "+971"],
+  ["Saudi Arabia", "+966"],
+  ["Qatar", "+974"],
+  ["Kuwait", "+965"],
+  ["Bahrain", "+973"],
+  ["Oman", "+968"],
+  ["Bangladesh", "+880"],
+  ["Sri Lanka", "+94"],
+  ["Australia", "+61"],
+  ["New Zealand", "+64"],
+  ["Singapore", "+65"],
+  ["Malaysia", "+60"],
+  ["Indonesia", "+62"],
+  ["Philippines", "+63"],
+  ["Thailand", "+66"],
+  ["Japan", "+81"],
+  ["South Korea", "+82"],
+  ["China", "+86"],
+  ["Germany", "+49"],
+  ["France", "+33"],
+  ["Italy", "+39"],
+  ["Spain", "+34"],
+  ["Netherlands", "+31"],
+  ["Switzerland", "+41"],
+  ["Sweden", "+46"],
+  ["Turkey", "+90"],
+  ["Egypt", "+20"],
+  ["South Africa", "+27"],
+  ["Nigeria", "+234"],
+  ["Kenya", "+254"],
+  ["Brazil", "+55"],
+  ["Mexico", "+52"],
+] as const;
 
 export function SaasAuthForm({ mode }: { mode: Mode }) {
   const router = useRouter();
   const [values, setValues] = useState(registrationFields);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [showResend, setShowResend] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [accountCreated, setAccountCreated] = useState(false);
-  const [verificationEmailSent, setVerificationEmailSent] = useState(false);
-  const [verificationRequired, setVerificationRequired] = useState(true);
   const [creationAttempted, setCreationAttempted] = useState(false);
-  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mode === "register") setCreationAttempted(true);
     setBusy(true);
     setError("");
-    setMessage("");
     try {
       const response = await fetch(
         mode === "register"
@@ -60,57 +94,15 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
       );
       const result = await response.json();
       if (!response.ok) {
-        if (mode === "register" && result.accountCreated === true) {
-          setAccountCreated(true);
-          setShowResend(true);
-          setVerificationEmailSent(result.verificationEmailSent === true);
-          if (typeof result.tenantSubdomain === "string") {
-            setValues((current) => ({ ...current, tenantSubdomain: result.tenantSubdomain }));
-          }
-          setMessage(result.message || "Your account has been created.");
-          return;
-        }
         throw new Error(result.error || "Request failed.");
       }
       if (mode === "register") {
-        setAccountCreated(true);
-        setVerificationEmailSent(result.verificationEmailSent === true);
-        setVerificationRequired(result.verificationRequired !== false);
-        setIsPlatformAdmin(result.isPlatformAdmin === true);
-        if (typeof result.tenantSubdomain === "string") {
-          setValues((current) => ({ ...current, tenantSubdomain: result.tenantSubdomain }));
-        }
-        setMessage(result.message);
-        if (result.verificationRequired === false) {
-          setShowResend(false);
-          router.replace(result.isPlatformAdmin ? "/platform-admin" : "/app");
-          router.refresh();
-        } else {
-          setShowResend(true);
-        }
+        router.replace(result.isPlatformAdmin ? "/platform-admin" : "/app");
+        router.refresh();
         return;
       }
       router.replace(result.isPlatformAdmin ? "/platform-admin" : "/app");
       router.refresh();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Request failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function resendVerification() {
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/saas/auth/verification/resend", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: values.email }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Request failed.");
-      setMessage(result.message);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Request failed.");
     } finally {
@@ -132,7 +124,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
           </h1>
           <p className="muted">
             {mode === "register"
-              ? "Create your account with your name, email, password, and a tenant subdomain."
+              ? "Create your account and start setting up your business. Email verification can be completed later."
               : "Sign in to your stores, team, and business workspace."}
           </p>
         </div>
@@ -142,38 +134,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
             {error}
           </div>
         )}
-        {message && <div className="notice success" role="status">{message}</div>}
-        {accountCreated && (
-          <div className="saas-account-created" role="status">
-            <strong>Account created</strong>
-            <span>Tenant subdomain: <b>{values.tenantSubdomain}</b></span>
-            <span>Account email: <b>{values.email}</b></span>
-            <span>{!verificationRequired
-              ? "Email verification is skipped in development. Your account is active and you are signed in."
-              : verificationEmailSent
-              ? "Verify your email before signing in. Check your inbox and spam folder."
-              : "The account is saved, but we could not send the verification email. Use the resend button after email delivery is configured."}</span>
-          </div>
-        )}
-        {accountCreated && !verificationRequired && (
-          <div className="stack">
-            <Link
-              className="button primary full"
-              href={isPlatformAdmin ? "/platform-admin" : "/app"}
-            >
-              {isPlatformAdmin ? "Open super admin dashboard" : "Open business workspace"}
-            </Link>
-          </div>
-        )}
-        {showResend && mode === "register" && (
-          <div className="stack">
-            <button className="button full" type="button" disabled={busy || !values.email} onClick={() => void resendVerification()}>
-              {busy ? "Please wait…" : "Resend verification email"}
-            </button>
-            <Link className="button primary full" href="/login">Continue to sign in</Link>
-          </div>
-        )}
-        {!accountCreated && <form className="stack" onSubmit={submit}>
+        <form className="stack" onSubmit={submit}>
           {mode === "register" && (
             <>
               <label>
@@ -191,6 +152,33 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
                 <input required minLength={3} maxLength={32} pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="my-store" value={values.tenantSubdomain} onChange={(event) => update("tenantSubdomain", event.target.value.toLowerCase())} />
                 <small className="muted">Use 3–32 lowercase letters, numbers, or single hyphens. You’ll use this to identify your business.</small>
               </label>
+              <div className="saas-phone-input-row">
+                <label>
+                  WhatsApp country code
+                  <select
+                    value={values.whatsappCountryCode}
+                    onChange={(event) => update("whatsappCountryCode", event.target.value)}
+                  >
+                    <option value="">Select country code</option>
+                    {whatsappCountryCodes.map(([country, code]) => (
+                      <option key={`${country}-${code}`} value={code}>{country} ({code})</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  WhatsApp number <span className="muted">(optional)</span>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                    maxLength={24}
+                    value={values.whatsappNumber}
+                    onChange={(event) => update("whatsappNumber", event.target.value)}
+                    placeholder="300 1234567"
+                  />
+                </label>
+              </div>
+              <small className="muted">Add a WhatsApp number if you’d like us to contact you for support.</small>
             </>
           )}
           <label>
@@ -210,14 +198,14 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
           <button className="button primary full" disabled={busy}>
             {busy ? "Please wait…" : mode === "register" ? "Create business account" : "Sign in"}
           </button>
-        </form>}
-        {!accountCreated && <div className="auth-links">
+        </form>
+        <div className="auth-links">
           {mode === "register" ? (
             <Link href="/login">Already have an account? Sign in</Link>
           ) : (
             <Link href="/register">Create a business account</Link>
           )}
-        </div>}
+        </div>
       </section>
     </main>
   );

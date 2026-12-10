@@ -21,42 +21,28 @@ export async function POST(request: Request) {
     const body: unknown = await request.json();
     const input = parseOnboardingInput(body);
     const account = await createSaasAccount(input);
-    if (!account.verificationRequired) {
-      await createSaasSession(account.userId, account.organizationId);
-      return NextResponse.json(
-        {
-          accountCreated: true,
-          verificationRequired: false,
-          isPlatformAdmin: isDevelopmentSaasSuperAdmin(input.email),
-          tenantSubdomain: account.tenantSubdomain,
-          message: "Your account was created and activated for development.",
-        },
-        { status: 201, headers: { "cache-control": "no-store" } }
-      );
+    let verificationEmailSent = false;
+    if (account.verificationRequired) {
+      try {
+        await sendSaasVerificationEmail(input.email, account.verificationToken);
+        verificationEmailSent = true;
+      } catch (error) {
+        console.error("[saas auth register] verification email delivery failed:", error);
+      }
     }
-
-    try {
-      await sendSaasVerificationEmail(input.email, account.verificationToken);
-    } catch (error) {
-      console.error("[saas auth register] verification email delivery failed:", error);
-      return NextResponse.json(
-        {
-          accountCreated: true,
-          verificationRequired: true,
-          verificationEmailSent: false,
-          tenantSubdomain: account.tenantSubdomain,
-          message: "Your account was created, but the verification email could not be sent. You can resend it after email delivery is configured.",
-        },
-        { status: 201, headers: { "cache-control": "no-store" } }
-      );
-    }
+    await createSaasSession(account.userId, account.organizationId);
     return NextResponse.json(
       {
         accountCreated: true,
-        verificationRequired: true,
-        verificationEmailSent: true,
+        verificationRequired: account.verificationRequired,
+        verificationEmailSent,
+        isPlatformAdmin: isDevelopmentSaasSuperAdmin(input.email),
         tenantSubdomain: account.tenantSubdomain,
-        message: "Your account was created. Check your email to verify it and start your 14-day trial.",
+        message: account.verificationRequired
+          ? verificationEmailSent
+            ? "Your account is ready. You can start setting up your business now; verify your email to activate your 14-day trial."
+            : "Your account is ready. You can start setting up your business now; resend the verification email from your workspace to activate your 14-day trial."
+          : "Your account was created and activated for development.",
       },
       { status: 201, headers: { "cache-control": "no-store" } }
     );

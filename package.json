@@ -7,9 +7,9 @@
     "node": ">=22.5"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "node init && next dev",
+    "build": "node init && next build",
+    "start": "node init && next start",
     "create-admin": "tsx scripts/create-admin.ts",
     "import-db": "tsx scripts/import-db.ts",
     "db:migrate": "tsx scripts/migrate.ts",
@@ -23,6 +23,7 @@
     "jose": "^5.9.6",
     "jsbarcode": "^3.12.3",
     "next": "^16.4.6",
+    "node-fetch": "^3.3.2",
     "nodemailer": "^10.6.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",

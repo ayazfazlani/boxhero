@@ -25,6 +25,7 @@ const links: Array<{
   icon: string;
   permission: string | null;
   organizationPermission?: boolean;
+  adminOnly?: boolean;
 }> = [
     { href: "/app", title: "Dashboard", icon: "⌂", permission: null },
     { href: "/app/catalog", title: "Products", icon: "▦", permission: "catalog.read" },
@@ -37,9 +38,7 @@ const links: Array<{
     { href: "/app/reports", title: "Sales Reports", icon: "▤", permission: "inventory.read" },
     { href: "/app/summary", title: "Summary", icon: "◫", permission: "inventory.read" },
     { href: "/app/stores", title: "Stores", icon: "⌖", permission: "stores.manage" },
-    { href: "/app/team", title: "Team & roles", icon: "♙", permission: "team.manage", organizationPermission: true },
-    { href: "/app/billing", title: "Plans & billing", icon: "＄", permission: "billing.manage", organizationPermission: true },
-    { href: "/app/settings", title: "Settings", icon: "⚙", permission: "stores.manage", organizationPermission: true },
+    { href: "/app/admin", title: "Admin", icon: "⚙", permission: null, adminOnly: true },
   ];
 
 export function SaasWorkspaceShell({
@@ -54,6 +53,9 @@ export function SaasWorkspaceShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [accountError, setAccountError] = useState("");
+  const [verificationMessage, setVerificationMessage] = useState("");
+  const [verificationError, setVerificationError] = useState("");
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [selectedStoreId, setSelectedStoreIdState] = useState(() => {
     if (typeof window !== "undefined") {
@@ -79,6 +81,33 @@ export function SaasWorkspaceShell({
   }
 
   const selectedStore = user.stores.find((store) => store.id === selectedStoreId) ?? user.stores[0];
+  const canAccessAdmin = [
+    "team.manage",
+    "billing.manage",
+    "stores.manage",
+  ].some((permission) => user.organizationPermissions.includes(permission));
+
+  async function resendVerification() {
+    setResendingVerification(true);
+    setVerificationError("");
+    setVerificationMessage("");
+    try {
+      const response = await fetch("/api/saas/auth/verification/resend", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: user.email }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not resend verification email.");
+      setVerificationMessage(result.message);
+    } catch (error) {
+      setVerificationError(
+        error instanceof Error ? error.message : "Could not resend verification email."
+      );
+    } finally {
+      setResendingVerification(false);
+    }
+  }
 
   async function logout() {
     setLogoutError("");
@@ -144,21 +173,27 @@ export function SaasWorkspaceShell({
           <div className="saas-nav-caption">WORKSPACE</div>
           <nav className="saas-nav-list" aria-label="Business workspace">
             {links
-              .filter((link) => !link.permission || (link.organizationPermission
-                ? user.organizationPermissions.includes(link.permission)
-                : user.permissions.includes(link.permission)))
-              .map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMenuOpen(false)}
-                  className={`saas-nav-item${pathname === link.href ? " active" : ""}`}
-                  aria-current={pathname === link.href ? "page" : undefined}
-                >
-                  <span className="saas-nav-icon" aria-hidden="true">{link.icon}</span>
-                  {link.title}
-                </Link>
-              ))}
+              .filter((link) => link.adminOnly
+                ? canAccessAdmin
+                : !link.permission || (link.organizationPermission
+                  ? user.organizationPermissions.includes(link.permission)
+                  : user.permissions.includes(link.permission)))
+              .map((link) => {
+                const active = pathname === link.href ||
+                  (link.href === "/app/admin" && pathname.startsWith("/app/admin/"));
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMenuOpen(false)}
+                    className={`saas-nav-item${active ? " active" : ""}`}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    <span className="saas-nav-icon" aria-hidden="true">{link.icon}</span>
+                    {link.title}
+                  </Link>
+                );
+              })}
             {user.isPlatformAdmin && (
               <Link
                 href="/platform-admin"
@@ -212,6 +247,24 @@ export function SaasWorkspaceShell({
               <span aria-hidden="true" />{user.name}
             </div>
           </header>
+          {!user.emailVerified && (
+            <section className="saas-email-verification-banner" aria-labelledby="saas-verification-title">
+              <div>
+                <strong id="saas-verification-title">Your account is ready. Verify your email when convenient.</strong>
+                <p>Keep setting up your business now. Verifying your email activates your 14-day trial.</p>
+                {verificationMessage && <small role="status">{verificationMessage}</small>}
+                {verificationError && <small className="error-text" role="alert">{verificationError}</small>}
+              </div>
+              <button
+                className="button"
+                type="button"
+                disabled={resendingVerification}
+                onClick={() => void resendVerification()}
+              >
+                {resendingVerification ? "Sending…" : "Resend verification email"}
+              </button>
+            </section>
+          )}
           {accountError && <p className="saas-sidebar-error saas-account-switch-error" role="alert">{accountError}</p>}
           <div className="saas-page-content">{children}</div>
         </main>

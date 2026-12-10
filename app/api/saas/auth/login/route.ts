@@ -70,7 +70,7 @@ export async function POST(request: Request) {
       password,
       user?.password ?? (await dummyPasswordHash)
     );
-    if (!user || !matches || !user.email_verified_at) {
+    if (!user || !matches) {
       await saasQuery(
         `INSERT INTO saas_login_attempts(email_hash, attempts, window_started_at)
          VALUES ($1, 1, now())
