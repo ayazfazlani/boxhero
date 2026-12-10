@@ -1,5 +1,5 @@
-import { AuthForm } from "@/components/AuthForm";
+import { SaasPasswordResetForm } from "@/components/SaasPasswordResetForm";
 
 export default function ForgotPasswordPage() {
-  return <AuthForm mode="forgot" />;
+  return <SaasPasswordResetForm mode="request" />;
 }

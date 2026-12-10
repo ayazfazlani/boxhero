@@ -203,7 +203,10 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
           {mode === "register" ? (
             <Link href="/login">Already have an account? Sign in</Link>
           ) : (
-            <Link href="/register">Create a business account</Link>
+            <>
+              <Link href="/forgot-password">Forgot your password?</Link>
+              <Link href="/register">Create a business account</Link>
+            </>
           )}
         </div>
       </section>

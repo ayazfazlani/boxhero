@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { withSaasTenant, saasQuery } from "@/lib/saas-db";
 import { isSaasPlatformAdmin } from "@/lib/saas-platform-admin";
+import { isSaasSessionVersionCurrent } from "@/lib/saas-password-reset";
 
 const cookieName = "saas_session";
 const sessionLifetimeSeconds = 60 * 60 * 12;
@@ -75,9 +76,18 @@ export function hasSaasPermission(
 }
 
 export async function createSaasSession(userId: number, organizationId: number) {
+  const sessionState = await saasQuery<{ session_version: number }>(
+    "SELECT session_version FROM users WHERE id = $1",
+    [userId]
+  );
+  const sessionVersion = sessionState.rows[0]?.session_version;
+  if (!Number.isSafeInteger(sessionVersion) || Number(sessionVersion) < 0) {
+    throw new Error("A valid SaaS account is required to create a session.");
+  }
   const token = await new SignJWT({
     purpose: "saas",
     organizationId,
+    sessionVersion,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(String(userId))
@@ -108,6 +118,7 @@ export const currentSaasUser = cache(async function currentSaasUser(): Promise<S
 
   let userId: number;
   let organizationId: number;
+  let sessionVersion: unknown;
   try {
     const { payload } = await jwtVerify(token, sessionSecret(), {
       issuer: "inventory-saas",
@@ -122,6 +133,7 @@ export const currentSaasUser = cache(async function currentSaasUser(): Promise<S
     ) {
       return null;
     }
+    sessionVersion = payload.sessionVersion;
   } catch {
     return null;
   }
@@ -131,6 +143,7 @@ export const currentSaasUser = cache(async function currentSaasUser(): Promise<S
       id: string;
       name: string;
       email: string;
+      session_version: number;
       organization_name: string;
       organization_slug: string;
       business_category: string;
@@ -142,7 +155,8 @@ export const currentSaasUser = cache(async function currentSaasUser(): Promise<S
       email_verified_at: Date | null;
       is_platform_admin: boolean;
     }>(
-      `SELECT u.id, u.name, u.email, u.email_verified_at, o.name AS organization_name,
+      `SELECT u.id, u.name, u.email, u.email_verified_at, u.session_version,
+              o.name AS organization_name,
               o.slug AS organization_slug, o.business_category,
               o.default_currency, o.brand_logo_url, p.key AS plan, s.status AS subscription_status,
               s.current_period_end AS trial_ends_at,
@@ -157,7 +171,12 @@ export const currentSaasUser = cache(async function currentSaasUser(): Promise<S
       [userId, organizationId]
     );
     const account = profile.rows[0];
-    if (!account) return null;
+    if (
+      !account ||
+      !isSaasSessionVersionCurrent(sessionVersion, Number(account.session_version))
+    ) {
+      return null;
+    }
 
     const [stores, organizationPermissions, organizations] = await Promise.all([
       saasQuery<{

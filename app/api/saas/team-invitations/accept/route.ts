@@ -49,7 +49,7 @@ export async function POST(request: Request) {
 
       await saasQuery(
         `UPDATE users SET name = $2, password = $3, email_verified_at = COALESCE(email_verified_at, now()),
-                updated_at = now()
+                session_version = session_version + 1, updated_at = now()
          WHERE id = $1`,
         [userId, name, passwordHash]
       );

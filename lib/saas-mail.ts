@@ -56,6 +56,20 @@ function teamPasswordResetUrl(token: string): string {
   return url.toString();
 }
 
+function passwordResetUrl(token: string): string {
+  const configuredUrl = process.env.APP_URL;
+  if (!configuredUrl && process.env.NODE_ENV === "production") {
+    throw new Error("APP_URL must be configured to send SaaS account emails.");
+  }
+  const url = new URL(configuredUrl || "http://localhost:3000");
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("APP_URL must use HTTP or HTTPS.");
+  }
+  url.pathname = "/reset-password";
+  url.search = new URLSearchParams({ token }).toString();
+  return url.toString();
+}
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -147,5 +161,18 @@ export async function sendSaasTeamPasswordResetEmail(
     `Password reset for ${organizationName}`,
     `${inviterName} requested a password reset for your ${organizationName} account. Set a new password here: ${link}\n\nThis link expires in one hour.`,
     `<p>${safeInviter} requested a password reset for your <strong>${safeOrganization}</strong> account.</p><p><a href="${link}">Set a new password</a></p><p>This link expires in one hour.</p>`
+  );
+}
+
+export async function sendSaasPasswordResetEmail(
+  email: string,
+  token: string
+) {
+  const link = passwordResetUrl(token);
+  await sendSaasEmail(
+    email,
+    "Reset your POS for Shops password",
+    `Reset your password using this secure link: ${link}\n\nThis link expires in one hour and can only be used once.`,
+    `<p>We received a request to reset your POS for Shops password.</p><p><a href="${link}">Choose a new password</a></p><p>This link expires in one hour and can only be used once. If you did not request this, you can ignore this email.</p>`
   );
 }

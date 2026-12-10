@@ -43,7 +43,9 @@ export async function POST(request: Request) {
         throw new PasswordResetError();
       }
       await saasQuery(
-        "UPDATE users SET password = $2, updated_at = now() WHERE id = $1",
+        `UPDATE users
+         SET password = $2, session_version = session_version + 1, updated_at = now()
+         WHERE id = $1`,
         [userId, passwordHash]
       );
       await saasQuery(
