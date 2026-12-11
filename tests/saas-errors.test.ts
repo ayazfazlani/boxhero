@@ -33,6 +33,15 @@ test("database connection classification excludes unrelated errors", () => {
   assert.equal(isSaasDatabaseConnectionError(new Error("invalid input")), false);
 });
 
+test("database connection classification includes transient DNS and Neon startup errors", () => {
+  for (const code of ["EAI_AGAIN", "ENETUNREACH", "57P03", "08001", "08006"]) {
+    assert.equal(
+      isSaasDatabaseConnectionError(Object.assign(new Error("connection failed"), { code })),
+      true
+    );
+  }
+});
+
 test("unrelated server failures do not get misreported as database setup issues", () => {
   assert.equal(
     saasDatabaseSetupError(new Error("unexpected internal failure")),

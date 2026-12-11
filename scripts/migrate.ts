@@ -3,11 +3,17 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool, type PoolClient } from "pg";
 import nextEnv from "@next/env";
+import {
+  isSaasDatabaseConnectionError,
+  saasDatabaseErrorCodes,
+} from "@/lib/saas-errors";
 
 nextEnv.loadEnvConfig(process.cwd());
 const migrationDirectory = path.resolve(process.cwd(), "database/migrations");
 const migrationNamePattern = /^\d{4}_[a-z0-9_-]+\.sql$/;
 const lockId = 781_443_291;
+const connectionAttempts = 5;
+const connectionTimeoutMillis = 10_000;
 
 function dedicatedDatabaseUrl(): string {
   const value = process.env.SAAS_MIGRATIONS_DATABASE_URL;
@@ -29,11 +35,41 @@ function dedicatedDatabaseUrl(): string {
   return value;
 }
 
+async function connectWithRetry(pool: Pool): Promise<PoolClient> {
+  for (let attempt = 1; attempt <= connectionAttempts; attempt += 1) {
+    try {
+      return await pool.connect();
+    } catch (error) {
+      const codes = saasDatabaseErrorCodes(error).join(",") || "unknown";
+      if (!isSaasDatabaseConnectionError(error) || attempt === connectionAttempts) {
+        console.error(
+          `Database connection failed on attempt ${attempt}/${connectionAttempts} (${codes}).`
+        );
+        throw error;
+      }
+
+      const delayMillis = Math.min(1_000 * 2 ** (attempt - 1), 8_000);
+      console.warn(
+        `Database connection attempt ${attempt}/${connectionAttempts} failed (${codes}); retrying in ${delayMillis / 1_000}s.`
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, delayMillis));
+    }
+  }
+
+  throw new Error("Database connection retry limit reached.");
+}
+
 async function main() {
-  const pool = new Pool({ connectionString: dedicatedDatabaseUrl(), max: 1 });
+  const pool = new Pool({
+    connectionString: dedicatedDatabaseUrl(),
+    max: 1,
+    connectionTimeoutMillis,
+  });
   let client: PoolClient;
   try {
-    client = await pool.connect();
+    console.info("Connecting to the configured migration database...");
+    client = await connectWithRetry(pool);
+    console.info("Connected to the configured migration database.");
   } catch (error) {
     await pool.end();
     throw error;
@@ -49,6 +85,8 @@ async function main() {
       )
     `);
 
+    let appliedCount = 0;
+    let alreadyAppliedCount = 0;
     const files = (await readdir(migrationDirectory))
       .filter((name) => migrationNamePattern.test(name))
       .sort();
@@ -69,6 +107,7 @@ async function main() {
             `Applied migration ${name} has changed. Add a new migration instead of editing it.`
           );
         }
+        alreadyAppliedCount += 1;
         continue;
       }
 
@@ -81,11 +120,15 @@ async function main() {
         );
         await client.query("COMMIT");
         console.info(`Applied ${name}`);
+        appliedCount += 1;
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;
       }
     }
+    console.info(
+      `Migration complete: ${appliedCount} applied, ${alreadyAppliedCount} already applied.`
+    );
   } finally {
     try {
       await client.query("SELECT pg_advisory_unlock($1)", [lockId]);

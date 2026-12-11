@@ -39,6 +39,22 @@ export function saasDatabaseSetupError(error: unknown): string | null {
 
 export function isSaasDatabaseConnectionError(error: unknown): boolean {
   return saasDatabaseErrorCodes(error).some((code) =>
-    ["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "ETIMEDOUT", "ECONNRESET", "EPIPE"].includes(code)
+    [
+      "ECONNREFUSED",
+      "ENOTFOUND",
+      "EHOSTUNREACH",
+      "ETIMEDOUT",
+      "ECONNRESET",
+      "EPIPE",
+      "EAI_AGAIN",
+      "ENETUNREACH",
+      "57P03",
+      "08000",
+      "08001",
+      "08003",
+      "08004",
+      "08006",
+      "08007",
+    ].includes(code)
   );
 }
