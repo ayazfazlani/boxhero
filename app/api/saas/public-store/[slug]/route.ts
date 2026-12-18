@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { saasQuery, saasTransaction } from "@/lib/saas-db";
+import { sanitizeRichTextHtml } from "@/lib/rich-text";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -125,7 +126,16 @@ export async function GET(
       };
     });
 
-    return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
+    return NextResponse.json({
+      ...result,
+      store: result.store
+        ? { ...result.store, description: result.store.description ? sanitizeRichTextHtml(result.store.description) : null }
+        : result.store,
+      products: result.products.map((product) => ({
+        ...product,
+        description: product.description ? sanitizeRichTextHtml(product.description) : null,
+      })),
+    }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     console.error("[public storefront GET] request failed:", error);
     return fail(500, "We could not load this public store.");

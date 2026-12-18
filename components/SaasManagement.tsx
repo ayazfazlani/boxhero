@@ -6,6 +6,7 @@ import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 import { saasCurrencies } from "@/lib/saas-currencies";
 import { PageContentSkeleton } from "@/components/LoadingSkeleton";
+import { RichTextEditor } from "@/components/RichTextEditor";
 
 type ManagementMode = "stores" | "team" | "settings";
 export type StoreManagementSection = "details" | "locations" | "storefront" | "product-seo";
@@ -766,8 +767,13 @@ export function SaasManagement({
                               </label>
                               <label>SEO title<input maxLength={70} value={storefrontForm.seoTitle} onChange={(event) => setStorefrontForm({ ...storefrontForm, seoTitle: event.target.value })} /></label>
                             </div>
-                            <label>Store description<textarea rows={4} maxLength={10000} value={storefrontForm.description} onChange={(event) => setStorefrontForm({ ...storefrontForm, description: event.target.value })} placeholder="Rich HTML store description..." /></label>
-                            <label>SEO description<textarea rows={3} maxLength={160} value={storefrontForm.seoDescription} onChange={(event) => setStorefrontForm({ ...storefrontForm, seoDescription: event.target.value })} /></label>
+                            <RichTextEditor
+                              label="Store description"
+                              value={storefrontForm.description}
+                              onChange={(description) => setStorefrontForm((current) => ({ ...current, description }))}
+                              placeholder="Describe your store and what customers can find..."
+                            />
+                            <label>SEO description <small>Plain text only; up to 160 characters.</small><textarea rows={3} maxLength={160} value={storefrontForm.seoDescription} onChange={(event) => setStorefrontForm({ ...storefrontForm, seoDescription: event.target.value })} /></label>
                             <fieldset className="saas-storefront-social-fields">
                               <legend>Website & social links (optional)</legend>
                               <div className="form-grid">
@@ -988,16 +994,15 @@ export function SaasManagement({
                                       onChange={(e) => setProductSeoForm({ ...productSeoForm, seoDescription: e.target.value })}
                                     />
                                   </label>
-                                  <label>
-                                    Storefront description
-                                    <textarea
-                                      rows={3}
-                                      maxLength={10000}
-                                      value={productSeoForm.publicDescription}
-                                      onChange={(e) => setProductSeoForm({ ...productSeoForm, publicDescription: e.target.value })}
-                                      placeholder="Customer-friendly product description..."
-                                    />
-                                  </label>
+                                  <RichTextEditor
+                                    label="Storefront product description"
+                                    value={productSeoForm.publicDescription}
+                                    onChange={(publicDescription) => setProductSeoForm((current) => ({
+                                      ...current,
+                                      publicDescription,
+                                    }))}
+                                    placeholder="Describe product features and useful details..."
+                                  />
                                   <div style={{ display: "flex", gap: "8px" }}>
                                     <button
                                       type="button"

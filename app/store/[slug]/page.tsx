@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { saasQuery } from "@/lib/saas-db";
 import { getSiteUrl } from "@/lib/site-url";
+import { richTextToPlainText } from "@/lib/rich-text";
 import { PublicStorefront } from "@/components/PublicStorefront";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const title = store.seo_title || `${store.name} | Online Store & Catalog`;
   const description =
     store.seo_description ||
-    store.description?.slice(0, 160) ||
+    (store.description ? richTextToPlainText(store.description).slice(0, 160) : "") ||
     `Browse verified products, check live branch inventory, and order online from ${store.name}.`;
 
   const images = store.banner_url ? [store.banner_url] : store.logo_url ? [store.logo_url] : [];
@@ -79,7 +80,7 @@ export default async function PublicStorePage({ params }: PageProps) {
     "@context": "https://schema.org",
     "@type": "Store",
     name: store.name,
-    description: store.description || undefined,
+    description: store.description ? richTextToPlainText(store.description) : undefined,
     image: store.logo_url || store.banner_url || undefined,
     url: `${appUrl}/store/${slug}`,
   };

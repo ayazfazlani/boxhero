@@ -5,6 +5,7 @@ import {
   saasTransaction,
   withSaasTenant,
 } from "@/lib/saas-db";
+import { sanitizeRichTextHtml } from "@/lib/rich-text";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -317,7 +318,7 @@ export async function POST(request: Request) {
       }
       const publicPublished = value.publicPublished === true;
       const publicDescription = typeof value.publicDescription === "string"
-        ? value.publicDescription.trim().slice(0, 10000) : null;
+        ? sanitizeRichTextHtml(value.publicDescription.trim().slice(0, 100000)) : null;
       let publicSlug = typeof value.publicSlug === "string"
         ? value.publicSlug.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120)
         : "";
@@ -363,7 +364,7 @@ export async function POST(request: Request) {
     const brand = typeof value.brand === "string" ? value.brand.trim() : "";
     const publicPublished = value.publicPublished === true;
     const publicDescription = typeof value.publicDescription === "string"
-      ? value.publicDescription.trim().slice(0, 10000) : null;
+      ? sanitizeRichTextHtml(value.publicDescription.trim().slice(0, 100000)) : null;
     const publicSlug = typeof value.publicSlug === "string"
       ? value.publicSlug.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120)
       : "";

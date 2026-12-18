@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { saasQuery, saasTransaction } from "@/lib/saas-db";
 import { getSiteUrl } from "@/lib/site-url";
+import { richTextToPlainText, sanitizeRichTextHtml } from "@/lib/rich-text";
 import { PublicNavbar } from "@/components/PublicNavbar";
 import { PublicFooter } from "@/components/PublicFooter";
 import { IconPackage, IconPin, IconCheck, IconShoppingBag } from "@/components/icons/PublicIcons";
@@ -228,7 +229,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   const title = product.seo_title || `${product.name} | ${store.name}`;
   const description =
     product.seo_description ||
-    product.description?.slice(0, 160) ||
+    (product.description ? richTextToPlainText(product.description).slice(0, 160) : "") ||
     `View details and availability for ${product.name} from ${store.name}.`;
   const primaryVariant = product.variants[0];
 
@@ -285,7 +286,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
     "@type": "Product",
     name: product.name,
     image: primaryImage || undefined,
-    description: product.description || undefined,
+    description: product.description ? richTextToPlainText(product.description) : undefined,
     sku: primaryVariant.sku || product.id,
     brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
     category: product.category_name || undefined,
@@ -391,9 +392,10 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
 
             {/* Description Excerpt */}
             {product.description && (
-              <div className="storefront-product-description">
-                <p>{product.description.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()}</p>
-              </div>
+              <div
+                className="storefront-product-description"
+                dangerouslySetInnerHTML={{ __html: sanitizeRichTextHtml(product.description) }}
+              />
             )}
 
             {/* Variants options if available */}
@@ -480,7 +482,9 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                   </span>
                 </div>
                 <p style={{ margin: "4px 0 0", fontSize: "14px", color: "#64748b" }}>
-                  {store.description || "Official verified online store on POS for Shops platform."}
+                  {store.description
+                    ? richTextToPlainText(store.description)
+                    : "Official verified online store on POS for Shops platform."}
                 </p>
               </div>
             </div>

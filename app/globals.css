@@ -611,6 +611,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .saas-optional-field label { display: grid; flex: 1; min-width: 180px; gap: 5px; color: #536258; font-size: 11px; }
 .saas-product-camera { display: grid; width: 100%; gap: 8px; }
 .saas-product-camera video { width: min(100%, 420px); max-height: 260px; background: #111; object-fit: cover; }
+.saas-rich-text-field { display: grid; gap: 5px; color: #536258; font-size: 11px; font-weight: 600; }
+.saas-rich-text-editor { overflow: hidden; border: 1px solid #dce4dd; border-radius: 4px; background: #fff; }
+.saas-rich-text-toolbar { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #e6ece7; background: #f8faf8; padding: 5px; }
+.saas-rich-text-toolbar button { min-height: 30px; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 0 8px; color: #405248; font: inherit; cursor: pointer; }
+.saas-rich-text-toolbar button:hover, .saas-rich-text-toolbar button:focus-visible { border-color: #d3e2d7; background: #fff; outline: none; }
+.saas-rich-text-content { min-height: 115px; padding: 9px; color: #263a2d; font-size: 12px; font-weight: 400; line-height: 1.55; outline: none; overflow-wrap: anywhere; }
+.saas-rich-text-content:empty::before { color: #98a39b; content: attr(data-placeholder); pointer-events: none; }
+.saas-rich-text-content ul, .saas-rich-text-content ol { padding-left: 22px; }
 .saas-label-modal { width: min(540px, 100%); padding: 20px; }
 .saas-label-modal > p { color: #6f7d73; font-size: 12px; }
 .saas-label-quantity { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #edf0ed; padding: 10px 0; }
@@ -4847,4 +4855,32 @@ tbody tr:last-child td { border-bottom: 0; }
   .saas-billing-facts { grid-template-columns: 1fr; }
   .saas-billing-plan-grid { grid-template-columns: 1fr; }
   .saas-billing-invoices .saas-billing-section-heading { flex-direction: row; align-items: center; }
+}
+
+.saas-app-shell,
+.saas-shell {
+  --saas-app-surface-radius: 8px;
+}
+
+.saas-app-shell .saas-card,
+.saas-shell .saas-card,
+.saas-app-shell .saas-inner-sidebar {
+  border-radius: var(--saas-app-surface-radius);
+}
+
+.saas-app-shell .saas-nav-item,
+.saas-app-shell .saas-inner-nav-item {
+  border-radius: var(--saas-app-surface-radius);
+}
+
+.saas-app-shell .saas-nav-item.active,
+.saas-app-shell .saas-inner-nav-item.active {
+  box-shadow: none;
+}
+
+.saas-shell .saas-team-status,
+.saas-shell .saas-billing-status,
+.saas-shell .saas-billing-plan-title span,
+.saas-shell .saas-billing-plan-title > small {
+  border-radius: var(--saas-app-surface-radius);
 }

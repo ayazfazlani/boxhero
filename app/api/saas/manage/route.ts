@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { currentSaasUser } from "@/lib/saas-auth";
 import { saasQuery, saasTransaction, withSaasTenant } from "@/lib/saas-db";
 import { isSaasDatabaseConnectionError } from "@/lib/saas-errors";
+import { sanitizeRichTextHtml } from "@/lib/rich-text";
 import {
   sendSaasTeamAccessEmail,
   sendSaasTeamInvitationEmail,
@@ -351,7 +352,8 @@ export async function POST(request: Request) {
           const slug = typeof value.slug === "string" ? slugify(value.slug) : "";
           const published = value.published === true;
           const publicName = typeof value.name === "string" ? value.name.trim().slice(0, 120) : "";
-          const publicDescription = typeof value.description === "string" ? value.description.trim().slice(0, 10000) : null;
+          const publicDescription = typeof value.description === "string"
+            ? sanitizeRichTextHtml(value.description.trim().slice(0, 100000)) : null;
           const seoTitle = typeof value.seoTitle === "string" ? value.seoTitle.trim().slice(0, 70) : null;
           const seoDescription = typeof value.seoDescription === "string" ? value.seoDescription.trim().slice(0, 160) : null;
           const logoUrl = typeof value.logoUrl === "string" ? value.logoUrl.trim().slice(0, 1000) : null;

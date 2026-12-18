@@ -257,11 +257,11 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
   const selectedProduct =
     products.find((product) => product.product_id === selectedProductId) ?? products[0] ?? null;
 
-  function updateVariant(index: number, key: keyof VariantForm, value: string) {
+  const updateVariant = useCallback((index: number, key: keyof VariantForm, value: string) => {
     setVariants((current) => current.map((variant, variantIndex) =>
       variantIndex === index ? { ...variant, [key]: value } : variant
     ));
-  }
+  }, []);
 
   function updateCategoryData(key: string, value: string | boolean) {
     setCategoryData((current) => ({ ...current, [key]: value }));
@@ -337,10 +337,15 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     let active = true;
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let scannerControls: { stop: () => void } | null = null;
 
     async function startCamera() {
       if (!catalog?.barcodeScanningEnabled) {
         setCameraError("Barcode scanning is not included in your active plan.");
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError("Camera access is not available in this browser. You can enter the barcode or use a USB scanner.");
         return;
       }
       const Detector = (window as Window & {
@@ -348,11 +353,25 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
           detect(video: HTMLVideoElement): Promise<Array<{ rawValue: string }>>;
         };
       }).BarcodeDetector;
-      if (!Detector) {
-        setCameraError("Camera scanning is not supported by this browser. You can enter the barcode or use a USB scanner.");
-        return;
-      }
       try {
+        if (!Detector) {
+          const { BrowserMultiFormatReader } = await import("@zxing/browser");
+          if (!active) return;
+          const video = cameraVideoRef.current;
+          if (!video) throw new Error("The camera preview could not be started.");
+          scannerControls = await new BrowserMultiFormatReader().decodeFromVideoDevice(
+            undefined,
+            video,
+            (result, _error, controls) => {
+              if (!active || !result) return;
+              updateVariant(variantIndex, "barcode", result.getText());
+              controls.stop();
+              setCameraVariantIndex(null);
+            },
+          );
+          if (!active) scannerControls.stop();
+          return;
+        }
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: "environment" } },
         });
@@ -393,10 +412,11 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     return () => {
       active = false;
       if (timer) clearTimeout(timer);
+      scannerControls?.stop();
       stream?.getTracks().forEach((track) => track.stop());
       if (cameraVideoRef.current) cameraVideoRef.current.srcObject = null;
     };
-  }, [cameraVariantIndex, catalog?.barcodeScanningEnabled]);
+  }, [cameraVariantIndex, catalog?.barcodeScanningEnabled, updateVariant]);
 
   async function uploadProductImages(files: FileList | null) {
     if (!files?.length) return;
