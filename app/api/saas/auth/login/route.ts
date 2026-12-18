@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 const invalidCredentials = () =>
   NextResponse.json(
-    { error: "The email or password is incorrect, or the account has not been verified." },
+    { error: "The email or password is incorrect." },
     { status: 401, headers: { "cache-control": "no-store" } }
   );
 const dummyPasswordHash = bcrypt.hash("unmatched-login-password", 12);

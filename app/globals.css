@@ -179,6 +179,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .notice.success { border-color: #cce8d5; background: #eff8f2; color: #26734a; }
 .notice.error { border-color: #f0d0cc; background: #fff3f1; color: #ad4139; }
 .notice > button { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); border: 0; background: transparent; color: inherit; font-size: 18px; }
+.offline-status { position: fixed; z-index: 9999; inset: 0 0 auto; padding: 10px 16px; background: #664d14; color: #fff; text-align: center; font-size: 13px; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 17px; }
 .metric-card { position: relative; display: grid; min-height: 135px; align-content: start; gap: 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 16px; }
 .metric-icon { position: absolute; top: 15px; right: 15px; display: grid; width: 32px; height: 32px; place-items: center; border-radius: 4px; font-size: 16px; font-weight: 700; }

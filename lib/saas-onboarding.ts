@@ -199,7 +199,7 @@ function postgresConstraint(error: unknown): string | undefined {
 
 export async function createSaasAccount(input: OnboardingInput) {
   const passwordHash = await bcrypt.hash(input.password, 12);
-  const activateForDevelopment = process.env.NODE_ENV !== "production";
+  const verifyEmailInDevelopment = process.env.NODE_ENV !== "production";
   const verificationToken = randomBytes(32).toString("base64url");
   const verificationTokenHash = createHash("sha256")
     .update(verificationToken)
@@ -217,7 +217,7 @@ export async function createSaasAccount(input: OnboardingInput) {
           input.ownerName,
           input.email,
           passwordHash,
-          activateForDevelopment,
+          verifyEmailInDevelopment,
           input.whatsappPhone,
         ]
       );
@@ -324,11 +324,9 @@ export async function createSaasAccount(input: OnboardingInput) {
         `INSERT INTO subscriptions(
            organization_id, plan_id, status, current_period_start, current_period_end
          )
-         SELECT $1, id, $2,
-                CASE WHEN $2 = 'trialing' THEN now() END,
-                CASE WHEN $2 = 'trialing' THEN now() + interval '14 days' END
+         SELECT $1, id, 'active', now(), NULL
            FROM plans WHERE key = 'starter' AND active = true`,
-        [organizationId, activateForDevelopment ? "trialing" : "incomplete"]
+        [organizationId]
       );
       if (subscription.rowCount !== 1) {
         throw new Error("The Starter plan is not configured in the SaaS database.");
@@ -337,7 +335,7 @@ export async function createSaasAccount(input: OnboardingInput) {
         `UPDATE users SET current_team_id = $1 WHERE id = $2`,
         [storeId, userId]
       );
-      if (!activateForDevelopment) {
+      if (!verifyEmailInDevelopment) {
         await saasQuery(
           `INSERT INTO saas_email_verification_tokens(user_id, token_hash, expires_at)
            VALUES ($1, $2, $3)`,
@@ -355,7 +353,7 @@ export async function createSaasAccount(input: OnboardingInput) {
         storeId,
         locationId: Number(location.rows[0].id),
         tenantSubdomain: organizationSlug,
-        verificationRequired: !activateForDevelopment,
+        verificationEmailPending: !verifyEmailInDevelopment,
         verificationToken,
       };
     });
@@ -441,7 +439,6 @@ export async function verifySaasEmail(token: string): Promise<boolean> {
       [userId]
     );
     const periodStart = new Date();
-    const periodEnd = new Date(periodStart.getTime() + 14 * 24 * 60 * 60 * 1000);
     for (const membership of memberships.rows) {
       const organizationId = Number(membership.organization_id);
       await saasQuery("SELECT set_config('app.tenant_id', $1, true)", [
@@ -449,10 +446,10 @@ export async function verifySaasEmail(token: string): Promise<boolean> {
       ]);
       await saasQuery(
         `UPDATE subscriptions
-         SET status = 'trialing', current_period_start = $2,
-             current_period_end = $3, updated_at = now()
+         SET status = 'active', current_period_start = COALESCE(current_period_start, $2),
+             current_period_end = NULL, updated_at = now()
          WHERE organization_id = $1 AND status = 'incomplete'`,
-        [organizationId, periodStart, periodEnd]
+        [organizationId, periodStart]
       );
     }
     return true;

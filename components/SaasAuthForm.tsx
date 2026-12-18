@@ -124,7 +124,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
           </h1>
           <p className="muted">
             {mode === "register"
-              ? "Create your account and start setting up your business. Email verification can be completed later."
+              ? "Start on the free Starter plan—no trial or credit card. Email verification can be completed later."
               : "Sign in to your stores, team, and business workspace."}
           </p>
         </div>

@@ -34,7 +34,7 @@ export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleC
             </p>
             <div className="public-footer-badges">
               <span className="public-badge-pill">
-                <IconSmartphone size={12} /> PWA Offline Ready
+                <IconSmartphone size={12} /> Installable PWA
               </span>
             </div>
           </div>

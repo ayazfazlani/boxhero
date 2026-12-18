@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     const input = parseOnboardingInput(body);
     const account = await createSaasAccount(input);
     let verificationEmailSent = false;
-    if (account.verificationRequired) {
+    if (account.verificationEmailPending) {
       try {
         await sendSaasVerificationEmail(input.email, account.verificationToken);
         verificationEmailSent = true;
@@ -34,14 +34,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         accountCreated: true,
-        verificationRequired: account.verificationRequired,
+        verificationRequired: false,
         verificationEmailSent,
         isPlatformAdmin: isDevelopmentSaasSuperAdmin(input.email),
         tenantSubdomain: account.tenantSubdomain,
-        message: account.verificationRequired
+        message: account.verificationEmailPending
           ? verificationEmailSent
-            ? "Your account is ready. You can start setting up your business now; verify your email to activate your 14-day trial."
-            : "Your account is ready. You can start setting up your business now; resend the verification email from your workspace to activate your 14-day trial."
+            ? "Your free Starter plan is active now—no trial or credit card required. Verify your email when convenient to help with account recovery."
+            : "Your free Starter plan is active now—no trial or credit card required. Resend the verification email when convenient to help with account recovery."
           : "Your account was created and activated for development.",
       },
       { status: 201, headers: { "cache-control": "no-store" } }

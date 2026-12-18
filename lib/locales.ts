@@ -64,7 +64,7 @@ export const publicTranslations = {
       teamTitle: "Staff Roles & Access Control",
       teamDesc: "Granular permissions for cashiers, store managers, and inventory clerks to prevent stock leaks.",
       devicesTitle: "Runs on Any Device",
-      devicesDesc: "Use laptops, tablets, smartphones, or desktop POS terminals with offline PWA reliability.",
+      devicesDesc: "Install the POS for Shops PWA on laptops, tablets, smartphones, or desktop terminals. Live data requires an internet connection.",
     },
     storesSection: {
       badge: "Tenant Showcase",

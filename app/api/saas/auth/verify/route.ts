@@ -19,7 +19,7 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.json(
-      { message: "Email verified. Your 14-day trial is ready." },
+      { message: "Email verified. Your free Starter plan remains active with no trial expiration." },
       { headers: { "cache-control": "no-store" } }
     );
   } catch (error) {

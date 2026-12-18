@@ -1,33 +1,42 @@
-// Service Worker for Jami Trading PWA
-const CACHE_NAME = "jami-trading-pwa-v2";
+const CACHE_NAME = "pos-for-shops-v3";
 const STATIC_ASSETS = [
-  "/",
   "/manifest.webmanifest",
+  "/offline",
+  "/favicon.ico",
+  "/apple-touch-icon.png",
+  "/icon-192x192.png",
+  "/icon-512x512.png",
+  "/icon-maskable-192x192.png",
+  "/icon-maskable-512x512.png",
   "/icons/android/android-launchericon-192-192.png",
   "/icons/android/android-launchericon-512-512.png",
   "/icons/ios/180.png",
-  "/icons/ios/32.png",
-  "/apple-touch-icon.png",
-  "/favicon.ico"
 ];
+const CACHEABLE_STATIC_FILES = new Set([
+  "/favicon.ico",
+  "/apple-touch-icon.png",
+  "/icon-192x192.png",
+  "/icon-512x512.png",
+  "/icon-maskable-192x192.png",
+  "/icon-maskable-512x512.png",
+]);
 
-// Install: pre-cache core shell assets
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
   );
   self.skipWaiting();
 });
 
-// Activate: clean up older caches
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (
+            key === "jami-trading-pwa-v2" ||
+            (key.startsWith("pos-for-shops-") && key !== CACHE_NAME)
+          ) {
             return caches.delete(key);
           }
         })
@@ -37,60 +46,50 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Fetch: Network-first for navigation & API, Cache-first for static assets
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  // Skip non-GET and chrome-extension requests
-  if (event.request.method !== "GET" || !url.protocol.startsWith("http")) {
+  if (
+    event.request.method !== "GET" ||
+    url.origin !== self.location.origin
+  ) {
     return;
   }
 
-  // API calls: Network-only with failure fallback
   if (url.pathname.startsWith("/api/")) {
     return;
   }
 
-  // Static images and fonts: Cache-first
   if (
-    url.pathname.match(/\.(png|jpg|jpeg|svg|gif|webp|woff2?|ico)$/) ||
     url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/icons/")
+    url.pathname.startsWith("/icons/") ||
+    CACHEABLE_STATIC_FILES.has(url.pathname)
   ) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(event.request);
         if (cached) return cached;
-        return fetch(event.request).then((response) => {
-          if (!response || response.status !== 200 || response.type !== "basic") {
-            return response;
-          }
-          const responseToCache = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
-          return response;
-        });
-      })
+
+        const response = await fetch(event.request);
+        if (response.ok && response.type === "basic") {
+          await cache.put(event.request, response.clone());
+        }
+        return response;
+      })()
     );
     return;
   }
 
-  // Navigation / HTML pages: Network-first with cache fallback
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.status === 200) {
-          const responseToCache = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
-        }
-        return response;
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request).catch(async () => {
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match("/offline")) ?? new Response(
+          "You are offline. Reconnect to continue.",
+          { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } }
+        );
       })
-      .catch(() => {
-        return caches.match(event.request).then((cached) => {
-          return cached || caches.match("/");
-        });
-      })
-  );
+    );
+  }
 });

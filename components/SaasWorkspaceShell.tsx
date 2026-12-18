@@ -250,8 +250,8 @@ export function SaasWorkspaceShell({
           {!user.emailVerified && (
             <section className="saas-email-verification-banner" aria-labelledby="saas-verification-title">
               <div>
-                <strong id="saas-verification-title">Your account is ready. Verify your email when convenient.</strong>
-                <p>Keep setting up your business now. Verifying your email activates your 14-day trial.</p>
+                <strong id="saas-verification-title">Your free account is ready. Verify your email when convenient.</strong>
+                <p>Your free Starter plan is already active. Email verification helps with account recovery.</p>
                 {verificationMessage && <small role="status">{verificationMessage}</small>}
                 {verificationError && <small className="error-text" role="alert">{verificationError}</small>}
               </div>

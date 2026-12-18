@@ -100,7 +100,7 @@ export async function assignTenantDefaultAccess(
     [organizationId, ownerUserId, roleId]
   );
 
-  // 7. Ensure a subscription row exists (defaulting to starter/trialing if missing)
+  // 7. Ensure a subscription row exists (defaulting to the free Starter plan)
   const existingSub = await saasQuery<{ id: string }>(
     "SELECT id FROM subscriptions WHERE organization_id = $1",
     [organizationId]
@@ -111,7 +111,7 @@ export async function assignTenantDefaultAccess(
       `INSERT INTO subscriptions(
          organization_id, plan_id, status, current_period_start, current_period_end
        )
-       SELECT $1, id, 'trialing', now(), now() + interval '14 days'
+       SELECT $1, id, 'active', now(), NULL
        FROM plans WHERE key = 'starter' AND active = true
        ON CONFLICT (organization_id) DO NOTHING`,
       [organizationId]

@@ -121,7 +121,7 @@ export function PublicLandingPage({
     },
     {
       q: "Does POS for Shops work on mobile phones and tablets?",
-      a: "Absolutely. POS for Shops is built as an offline-capable progressive web application (PWA). You can install and use it on any Android or iOS tablet, smartphone, laptop, or desktop computer.",
+      a: "Yes. You can install POS for Shops as a PWA on supported phones, tablets, and computers. Live inventory and sales currently require an internet connection; offline mode only provides a reconnect screen.",
     },
     {
       q: "How can customers order on WhatsApp?",

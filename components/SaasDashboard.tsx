@@ -51,11 +51,15 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
         </article>
         <article className="saas-card">
           <span className="muted">CURRENT PLAN</span>
-          <h2>{user.organization.plan}</h2>
+          <h2>{user.organization.plan === "starter" && user.organization.subscription_status === "active"
+            ? "Free forever"
+            : user.organization.plan}</h2>
           <p>
             {user.organization.subscription_status === "trialing"
               ? `14-day trial${trialEnd ? ` · ends ${trialEnd}` : ""}`
-              : user.organization.subscription_status}
+              : user.organization.plan === "starter" && user.organization.subscription_status === "active"
+                ? "No expiration date"
+                : user.organization.subscription_status}
           </p>
           <p className="muted">Online billing and plan management are not connected yet.</p>
         </article>
