@@ -38,6 +38,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="apple-touch-icon" href="/icons/ios/180.png" />
+        <script type="module"
+  src="https://static.cloudflareinsights.com/beacon.min.js"
+  data-cf-beacon='{"token": "4fdb4a1b6a484c2599f8bdab702b1af3"}'>
+</script>
+
       </head>
       <body>
         <PwaRegister />
