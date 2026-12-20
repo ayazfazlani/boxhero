@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import "./globals.css";
 import PwaRegister from "@/components/PwaRegister";
 import OfflineStatus from "@/components/OfflineStatus";
@@ -38,11 +39,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="apple-touch-icon" href="/icons/ios/180.png" />
-        <script type="module"
-  src="https://static.cloudflareinsights.com/beacon.min.js"
-  data-cf-beacon='{"token": "4fdb4a1b6a484c2599f8bdab702b1af3"}'>
-</script>
-
+        <Script
+          src="https://static.cloudflareinsights.com/beacon.min.js"
+          strategy="afterInteractive"
+          data-cf-beacon='{"token": "4fdb4a1b6a484c2599f8bdab702b1af3"}'
+        />
       </head>
       <body>
         <PwaRegister />
