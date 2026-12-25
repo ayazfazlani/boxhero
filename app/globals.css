@@ -3749,6 +3749,227 @@ tbody tr:last-child td { border-bottom: 0; }
 .public-footer-col a.public-footer-whatsapp:hover {
   color: #86efac;
 }
+
+.whatsapp-support-float {
+  position: fixed;
+  z-index: 900;
+  right: 24px;
+  bottom: 24px;
+  display: inline-flex;
+  min-height: 54px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 999px;
+  background: #20b95a;
+  padding: 0 20px;
+  color: #fff;
+  box-shadow: 0 8px 24px rgb(18 90 48 / 28%);
+  font-size: 14px;
+  font-weight: 700;
+  transition: background .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.whatsapp-support-float:hover {
+  transform: translateY(-2px);
+  background: #159447;
+  box-shadow: 0 10px 28px rgb(18 90 48 / 34%);
+}
+.whatsapp-support-float:focus-visible,
+.support-primary-action:focus-visible {
+  outline: 3px solid #17251f;
+  outline-offset: 3px;
+}
+
+.support-page {
+  flex: 1;
+  background: #f7faf8;
+}
+.support-hero {
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 85% 12%, rgb(88 190 130 / 22%), transparent 37%),
+    linear-gradient(135deg, #102f23, #176143 70%, #1e7650);
+  color: #fff;
+}
+.support-hero-inner {
+  padding-top: clamp(68px, 9vw, 112px);
+  padding-bottom: clamp(68px, 9vw, 112px);
+}
+.support-eyebrow {
+  margin: 0 0 14px;
+  color: #81d9a3;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
+}
+.support-hero h1 {
+  max-width: 720px;
+  margin: 0;
+  font-size: clamp(36px, 6vw, 58px);
+  font-weight: 800;
+  letter-spacing: -.045em;
+  line-height: 1.08;
+}
+.support-hero-copy {
+  max-width: 620px;
+  margin: 20px 0 26px;
+  color: #d4e7db;
+  font-size: 17px;
+  line-height: 1.7;
+}
+.support-primary-action {
+  display: inline-flex;
+  min-height: 50px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 7px;
+  background: #25d366;
+  padding: 0 20px;
+  color: #073b20;
+  font-weight: 800;
+  transition: background .15s ease, transform .15s ease;
+}
+.support-primary-action:hover {
+  transform: translateY(-1px);
+  background: #42e17a;
+}
+.support-phone {
+  margin: 14px 0 0;
+  color: #d4e7db;
+  font-size: 13px;
+}
+.support-phone span {
+  color: #fff;
+  font-weight: 700;
+}
+.support-content {
+  padding-top: 64px;
+  padding-bottom: 84px;
+}
+.support-section-heading {
+  max-width: 620px;
+  margin-bottom: 26px;
+}
+.support-section-heading .support-eyebrow {
+  color: #157b55;
+}
+.support-section-heading h2,
+.support-message-card h2 {
+  margin: 0 0 10px;
+  color: #17251f;
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 800;
+  letter-spacing: -.03em;
+}
+.support-section-heading > p:last-child,
+.support-message-card p {
+  color: #66756c;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.support-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.support-topic-card {
+  min-height: 155px;
+  border: 1px solid #e4ece6;
+  border-radius: 10px;
+  background: #fff;
+  padding: 22px;
+  box-shadow: 0 10px 28px rgb(20 54 34 / 4%);
+}
+.support-topic-number {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 8px;
+  background: #eaf6ee;
+  color: #157b55;
+  font-size: 12px;
+  font-weight: 800;
+}
+.support-topic-card h3 {
+  margin: 14px 0 6px;
+  color: #23332a;
+  font-size: 16px;
+}
+.support-topic-card p {
+  margin: 0;
+  color: #6e7b73;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.support-message-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 30px;
+  align-items: center;
+  margin-top: 22px;
+  border: 1px solid #dcebe0;
+  border-radius: 10px;
+  background: #eef7f1;
+  padding: clamp(22px, 4vw, 36px);
+}
+.support-message-card h2 {
+  font-size: 22px;
+}
+.support-message-card p {
+  margin: 8px 0;
+  font-size: 14px;
+}
+.support-message-card ul {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+  padding-left: 20px;
+  color: #44564b;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.support-message-card .support-security-note {
+  color: #8b4b37;
+  font-size: 13px;
+  font-weight: 600;
+}
+.support-message-links {
+  display: grid;
+  min-width: 190px;
+  gap: 12px;
+}
+.support-message-links a {
+  color: #126540;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.support-message-links a:hover {
+  color: #0d4d31;
+}
+@media (max-width: 680px) {
+  .whatsapp-support-float {
+    right: 15px;
+    bottom: 15px;
+    min-height: 50px;
+    gap: 8px;
+    padding: 0 15px;
+    font-size: 13px;
+  }
+  .support-topic-grid {
+    grid-template-columns: 1fr;
+  }
+  .support-message-card {
+    grid-template-columns: 1fr;
+  }
+  .support-message-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .public-tools-page, .public-tool-page { min-height: 65vh; }
 .public-tools-hero, .public-tool-hero {
   max-width: 860px;

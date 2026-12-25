@@ -3,6 +3,7 @@ import Script from "next/script";
 import "./globals.css";
 import PwaRegister from "@/components/PwaRegister";
 import OfflineStatus from "@/components/OfflineStatus";
+import { WhatsAppSupportButton } from "@/components/WhatsAppSupportButton";
 
 export const viewport: Viewport = {
   themeColor: "#157b55",
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <PwaRegister />
         <OfflineStatus />
         {children}
+        <WhatsAppSupportButton />
       </body>
     </html>
   );

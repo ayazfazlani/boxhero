@@ -109,6 +109,7 @@ export function PublicNavbar({
           <Link href="/stores" className="public-nav-link">{t.stores}</Link>
           <Link href="/pricing" className="public-nav-link">{t.pricing}</Link>
           <Link href={blogIndexPath(currentLocale)} className="public-nav-link">{t.blog}</Link>
+          <Link href="/support" className="public-nav-link">Support</Link>
         </nav>
 
         {/* Right Side Actions: Language Selector + Auth CTA */}
@@ -201,6 +202,7 @@ export function PublicNavbar({
             <Link href="/tools" onClick={() => setMobileMenuOpen(false)}>Free shop tools</Link>
             <Link href="/pricing" onClick={() => setMobileMenuOpen(false)}>{t.pricing}</Link>
             <Link href={blogIndexPath(currentLocale)} onClick={() => setMobileMenuOpen(false)}>{t.blog}</Link>
+            <Link href="/support" onClick={() => setMobileMenuOpen(false)}>Support</Link>
             <div className="public-mobile-divider" />
             <Link href="/login" className="public-mobile-login" onClick={() => setMobileMenuOpen(false)}>{t.login}</Link>
             <Link href="/register" className="public-btn-primary" onClick={() => setMobileMenuOpen(false)}>{t.startFree}</Link>

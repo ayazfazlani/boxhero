@@ -2,10 +2,7 @@ import Link from "next/link";
 import { type LocaleCode, publicTranslations } from "@/lib/locales";
 import { blogIndexPath } from "@/lib/blog-paths";
 import { IconSmartphone, IconWhatsApp } from "@/components/icons/PublicIcons";
-
-const supportWhatsAppUrl = `https://wa.me/923367057973?text=${encodeURIComponent(
-  "Hello POS for Shops, I need support or would like to discuss a custom solution."
-)}`;
+import { supportWhatsAppDisplayPhone, supportWhatsAppUrl } from "@/lib/support-contact";
 
 export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleCode }) {
   const t = publicTranslations[currentLocale];
@@ -87,15 +84,16 @@ export function PublicFooter({ currentLocale = "en" }: { currentLocale?: LocaleC
             </p>
             <a
               className="public-footer-whatsapp"
-              href={supportWhatsAppUrl}
+              href={supportWhatsAppUrl("Hello POS for Shops, I need support or would like to discuss a custom solution.")}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Contact POS for Shops support or ask about a custom solution on WhatsApp at +92 336 705 7973"
+              aria-label={`Contact POS for Shops support on WhatsApp at ${supportWhatsAppDisplayPhone}`}
             >
               <IconWhatsApp size={18} />
-              <span>+92 336 705 7973</span>
+              <span>{supportWhatsAppDisplayPhone}</span>
             </a>
             <ul>
+              <li><Link href="/support">Support center</Link></li>
               <li><Link href="/privacy">Privacy Policy</Link></li>
               <li><Link href="/terms">Terms of Service</Link></li>
               <li><Link href="/refund">Refund Policy</Link></li>

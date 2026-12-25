@@ -54,6 +54,22 @@ The panel provides tenant and subscription-record management, public plan names,
 
 To enable live billing, configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and the public `APP_URL` in the server environment. Create active recurring monthly/yearly Stripe prices, then map their `price_...` IDs to the matching plan/currency/interval in Platform Admin → Plans & pricing. Configure the Stripe webhook endpoint to `https://<your-app-host>/api/saas/billing/webhook` and subscribe to `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`, and `invoice.payment_succeeded`. Configure the Stripe customer portal in Stripe to allow payment-method updates and plan changes. For local testing, use Stripe test-mode keys and forward the listed events to the local webhook endpoint using Stripe CLI. Never put Stripe secrets in client-side environment variables or commit them. Run `npm run db:migrate` before deploying so migrations `0012_organization_branding.sql`, `0013_public_plan_details.sql`, `0018_stripe_webhook_access.sql`, and `0019_subscription_event_order.sql` are applied.
 
+#### Test Stripe before going live
+
+1. In the Stripe Dashboard, switch to **Test mode** and create a product with at least one recurring monthly or yearly price. Copy the price ID (`price_...`).
+2. In `.env.local`, set `STRIPE_SECRET_KEY` to the test-mode secret key (`sk_test_...`) and `APP_URL=http://localhost:3000`. Keep these values server-side; do not use `NEXT_PUBLIC_` variables.
+3. Configure your SaaS database and run `npm run db:migrate`. Set `SAAS_SUPER_ADMIN_EMAILS` to your verified development account, restart the app, then open Platform Admin → Plans & pricing. Add or edit a plan and map the Stripe price ID to the matching currency and monthly/yearly interval.
+4. Install and authenticate Stripe CLI, then run this in a separate terminal while testing:
+
+   ```sh
+   stripe listen --forward-to localhost:3000/api/saas/billing/webhook
+   ```
+
+   Copy the `whsec_...` value printed by the CLI into `.env.local` as `STRIPE_WEBHOOK_SECRET`, then restart the app. Keep `stripe listen` running; its signing secret is for this local listener and is not the same as a Dashboard webhook secret.
+5. Sign in as a tenant user with billing permission, open `/app/billing`, and start checkout. Use Stripe's test card `4242 4242 4242 4242`, any future expiry date, and any CVC. Confirm the subscription and invoice appear in the app after the webhook is delivered. Also test cancellation and resumption from the billing page.
+
+For production, complete Stripe account activation, switch to **Live mode**, and create/map the live recurring prices separately (live `price_...` IDs differ from test IDs). Set the live `sk_live_...` key, `APP_URL` to your HTTPS production origin, and the live webhook signing secret in the production server environment. Create a live webhook endpoint at `https://<your-app-host>/api/saas/billing/webhook` with the six events listed above, enable the customer portal in live mode, and run migrations before deploying. Do not copy test keys, webhook secrets, or price IDs into production.
+
 The public feature pages are available at `/features/{feature}` and are included in the XML sitemap.
 
 If PostgreSQL is not installed yet, start a local PostgreSQL server or container and create a dedicated SaaS database first. The app cannot save signup accounts until PostgreSQL is running and `npm run db:migrate` has completed. Signup will show an explicit “Account not created” message when this setup is missing.
