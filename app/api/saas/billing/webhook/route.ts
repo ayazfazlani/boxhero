@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { saasQuery, saasTransaction } from "@/lib/saas-db";
 import { stripeRequest, verifyStripeWebhookSignature } from "@/lib/saas-stripe";
+import {
+  parseStripeInvoice,
+  persistTenantStripeInvoices,
+} from "@/lib/saas-billing-invoices";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,6 +50,18 @@ function invoiceSubscriptionId(invoice: JsonRecord): string | null {
     : null;
   return details ? text(details.subscription) : null;
 }
+
+const invoiceEventTypes = new Set([
+  "invoice.created",
+  "invoice.updated",
+  "invoice.finalized",
+  "invoice.paid",
+  "invoice.payment_succeeded",
+  "invoice.payment_failed",
+  "invoice.payment_action_required",
+  "invoice.voided",
+  "invoice.marked_uncollectible",
+]);
 
 async function subscriptionDetails(event: StripeEvent) {
   const object = event.data.object;
@@ -93,18 +109,21 @@ export async function POST(request: Request) {
     const subscriptionEvent = event.type.startsWith("customer.subscription.") ||
       event.type === "checkout.session.completed";
     const paymentFailed = event.type === "invoice.payment_failed";
-    const paymentSucceeded = event.type === "invoice.payment_succeeded";
-    if (!subscriptionEvent && !paymentFailed && !paymentSucceeded) {
+    const paymentSucceeded = event.type === "invoice.payment_succeeded" ||
+      event.type === "invoice.paid";
+    const invoiceEvent = invoiceEventTypes.has(event.type);
+    if (!subscriptionEvent && !invoiceEvent) {
       return NextResponse.json({ received: true });
     }
 
-    const details = subscriptionEvent ? await subscriptionDetails(event) : event.data.object;
-    const subscriptionId = details
-      ? text(details.id)
-      : invoiceSubscriptionId(event.data.object);
-    const customerId = details
-      ? text(details.customer)
-      : text(event.data.object.customer);
+    const invoice = invoiceEvent ? parseStripeInvoice(event.data.object) : null;
+    const details = subscriptionEvent ? await subscriptionDetails(event) : null;
+    const subscriptionId = subscriptionEvent
+      ? details ? text(details.id) : null
+      : invoice?.subscriptionId ?? invoiceSubscriptionId(event.data.object);
+    const customerId = subscriptionEvent
+      ? details ? text(details.customer) : null
+      : invoice?.customerId ?? text(event.data.object.customer);
     if (!subscriptionId && !customerId) {
       return NextResponse.json({ received: true });
     }
@@ -129,9 +148,21 @@ export async function POST(request: Request) {
         [subscriptionId, customerId]
       );
       const metadata = details && isRecord(details.metadata) ? details.metadata : {};
+      const invoiceParent = invoice && isRecord(event.data.object.parent)
+        ? event.data.object.parent
+        : null;
+      const invoiceSubscriptionDetails = invoiceParent && isRecord(invoiceParent.subscription_details)
+        ? invoiceParent.subscription_details
+        : null;
+      const invoiceMetadata = invoiceSubscriptionDetails && isRecord(invoiceSubscriptionDetails.metadata)
+        ? invoiceSubscriptionDetails.metadata
+        : {};
       const metadataOrganizationId = typeof metadata.organization_id === "string" &&
-        /^\d+$/.test(metadata.organization_id)
+          /^\d+$/.test(metadata.organization_id)
         ? metadata.organization_id
+        : typeof invoiceMetadata.organization_id === "string" &&
+            /^\d+$/.test(invoiceMetadata.organization_id)
+          ? invoiceMetadata.organization_id
         : event.type === "checkout.session.completed" &&
             typeof event.data.object.client_reference_id === "string" &&
             /^\d+$/.test(event.data.object.client_reference_id)
@@ -220,6 +251,15 @@ export async function POST(request: Request) {
              AND (stripe_event_created IS NULL OR stripe_event_created <= $4)`,
           [organizationId, subscriptionId, paymentFailed ? "failed" : "succeeded", event.created]
         );
+      }
+
+      if (invoice) {
+        await persistTenantStripeInvoices([{
+          invoice,
+          organizationId,
+          eventCreated: event.created,
+          paymentFailedAt: paymentFailed ? timestamp(event.created) : null,
+        }]);
       }
 
       await saasQuery(

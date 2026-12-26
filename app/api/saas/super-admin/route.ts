@@ -96,14 +96,23 @@ export async function GET() {
     if (!user.isPlatformAdmin) return fail(403, "Super Admin access is not enabled for this account.");
 
     const result = await withSaasPlatformAdmin(user.id, async () => {
-      const [metrics, tenants, plans, permissions, users, activity, webhookEvents, publicStores] = await Promise.all([
+      const [metrics, tenants, plans, permissions, users, activity, webhookEvents, publicStores, billingRevenue] = await Promise.all([
         saasQuery(
           `SELECT
              (SELECT count(*) FROM organizations) AS organizations,
              (SELECT count(*) FROM organizations WHERE status = 'active') AS active_organizations,
              (SELECT count(*) FROM users) AS users,
              (SELECT count(*) FROM stores) AS stores,
-             (SELECT count(*) FROM subscriptions WHERE status IN ('trialing', 'active')) AS paying_or_trialing,
+             (SELECT count(*) FROM subscriptions
+              WHERE status = 'active' AND stripe_subscription_id IS NOT NULL) AS active_stripe_subscriptions,
+             (SELECT count(*) FROM subscriptions WHERE status = 'trialing') AS trialing_subscriptions,
+             (SELECT count(DISTINCT organization_id) FROM platform_billing_invoices
+              WHERE status = 'paid' AND amount_paid > 0) AS paid_invoice_tenants,
+             (SELECT count(*) FROM platform_billing_invoices WHERE status = 'paid') AS paid_invoice_count,
+             (SELECT count(*) FROM platform_billing_invoices
+              WHERE status = 'open'
+                AND (attempt_count > 0 OR last_payment_failed_at IS NOT NULL)) AS failed_invoice_count,
+             (SELECT count(*) FROM platform_billing_invoices WHERE status = 'open') AS open_invoice_count,
              (SELECT count(*) FROM subscriptions WHERE status IN ('past_due', 'unpaid')) AS payment_attention,
              (SELECT count(*) FROM subscriptions WHERE status = 'canceled') AS canceled_subscriptions,
              (SELECT count(*) FROM stripe_webhook_events WHERE processed_at IS NULL) AS pending_webhooks`
@@ -215,6 +224,14 @@ export async function GET() {
            JOIN users owner ON owner.id = o.owner_user_id
            ORDER BY fs.published DESC, o.name, fs.name NULLS LAST, st.name`
         ),
+        saasQuery(
+          `SELECT currency, sum(amount_paid)::text AS amount_paid_minor,
+                  count(*)::text AS paid_invoice_count
+           FROM platform_billing_invoices
+           WHERE status = 'paid'
+           GROUP BY currency
+           ORDER BY currency`
+        ),
       ]);
       return {
         metrics: metrics.rows[0],
@@ -228,6 +245,7 @@ export async function GET() {
         activity: activity.rows,
         webhookEvents: webhookEvents.rows,
         publicStores: publicStores.rows,
+        billingRevenue: billingRevenue.rows,
       };
     });
 

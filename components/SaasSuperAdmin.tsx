@@ -83,6 +83,29 @@ type PlatformStorefront = {
   owner_email: string;
   product_count: number | string;
 };
+type PlatformInvoice = {
+  id: number | string;
+  stripe_invoice_id: string;
+  organization_id: number | string;
+  organization_name: string;
+  owner_email: string;
+  invoice_number: string | null;
+  status: string;
+  currency: string;
+  amount_due: number | string;
+  amount_paid: number | string;
+  amount_remaining: number | string;
+  attempt_count: number | string;
+  last_payment_failed_at: string | null;
+  created_at_stripe: string;
+  due_date: string | null;
+  paid_at: string | null;
+};
+type BillingRevenue = {
+  currency: string;
+  amount_paid_minor: string;
+  paid_invoice_count: string;
+};
 type AdminData = {
   metrics: Record<string, string | number>;
   tenants: Tenant[];
@@ -92,14 +115,16 @@ type AdminData = {
   activity: Array<Record<string, unknown>>;
   webhookEvents: Array<Record<string, unknown>>;
   publicStores: PlatformStorefront[];
+  billingRevenue: BillingRevenue[];
 };
 
-type AdminPanel = "overview" | "tenants" | "subscriptions" | "plans" | "users" | "blogs" | "activity" | "public-stores";
+type AdminPanel = "overview" | "tenants" | "billing" | "subscriptions" | "plans" | "users" | "blogs" | "activity" | "public-stores";
 
 const adminNavigation: Array<{ id: AdminPanel; title: string; icon: string; group: string }> = [
   { id: "overview", title: "Overview", icon: "⌂", group: "Platform" },
   { id: "tenants", title: "Tenants", icon: "▣", group: "Platform" },
   { id: "public-stores", title: "Public stores", icon: "⌖", group: "Platform" },
+  { id: "billing", title: "Billing overview", icon: "＄", group: "Commerce" },
   { id: "subscriptions", title: "Subscriptions & billing", icon: "＄", group: "Commerce" },
   { id: "plans", title: "Plans & pricing", icon: "◇", group: "Commerce" },
   { id: "blogs", title: "Blogs", icon: "✎", group: "Content" },
@@ -154,6 +179,29 @@ function displayNumber(value: unknown) {
   return new Intl.NumberFormat().format(Number(value ?? 0));
 }
 
+function displayStripeAmount(value: unknown, currency: string) {
+  const text = String(value ?? "");
+  if (!/^\d+$/.test(text)) return "—";
+  const minor = BigInt(text);
+  const formatter = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: currency.toUpperCase(),
+  });
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  const scale = 10n ** BigInt(digits);
+  const whole = minor / scale;
+  const fraction = (minor % scale).toString().padStart(digits, "0");
+  const groupedWhole = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 0,
+  }).format(whole);
+  return formatter.formatToParts(0).map((part) => {
+    if (part.type === "integer") return groupedWhole;
+    if (part.type === "group") return "";
+    if (part.type === "fraction") return fraction;
+    return part.value;
+  }).join("");
+}
+
 export function SaasSuperAdmin({ user }: { user: SaasUser }) {
   const router = useRouter();
   const [data, setData] = useState<AdminData | null>(null);
@@ -178,6 +226,16 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
   const [editingPlanId, setEditingPlanId] = useState("");
   const [activePanel, setActivePanel] = useState<AdminPanel>("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [billingInvoices, setBillingInvoices] = useState<PlatformInvoice[]>([]);
+  const [billingInvoicesLoading, setBillingInvoicesLoading] = useState(false);
+  const [billingInvoiceError, setBillingInvoiceError] = useState("");
+  const [billingInvoiceHasMore, setBillingInvoiceHasMore] = useState(false);
+  const [billingInvoicePage, setBillingInvoicePage] = useState(1);
+  const [billingInvoiceSearch, setBillingInvoiceSearch] = useState("");
+  const [billingInvoiceReload, setBillingInvoiceReload] = useState(0);
+  const [invoiceSyncCursor, setInvoiceSyncCursor] = useState<string | null>(null);
+  const [invoiceSyncComplete, setInvoiceSyncComplete] = useState(false);
+  const [invoiceSyncing, setInvoiceSyncing] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -206,6 +264,47 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
   }, []);
 
   useEffect(() => { void loadData(); }, [loadData]);
+
+  useEffect(() => {
+    if (activePanel !== "billing" || !data) return;
+    const controller = new AbortController();
+    setBillingInvoicesLoading(true);
+    setBillingInvoiceError("");
+    const params = new URLSearchParams({
+      page: String(billingInvoicePage),
+      search: billingInvoiceSearch,
+    });
+    void fetch(`/api/saas/super-admin/invoices?${params}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load tenant invoices.");
+        return result as {
+          invoices: PlatformInvoice[];
+          hasMore: boolean;
+          syncCursor: string | null;
+          syncComplete: boolean;
+        };
+      })
+      .then((result) => {
+        setBillingInvoices(result.invoices);
+        setBillingInvoiceHasMore(result.hasMore);
+        setInvoiceSyncCursor(result.syncCursor);
+        setInvoiceSyncComplete(result.syncComplete);
+      })
+      .catch((requestError: unknown) => {
+        if (controller.signal.aborted) return;
+        setBillingInvoiceError(
+          requestError instanceof Error ? requestError.message : "Could not load tenant invoices."
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBillingInvoicesLoading(false);
+      });
+    return () => controller.abort();
+  }, [activePanel, billingInvoicePage, billingInvoiceReload, billingInvoiceSearch, data]);
 
   const tenants = data?.tenants ?? [];
   const plans = data?.plans ?? [];
@@ -333,6 +432,57 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
     }
   }
 
+  async function syncStripeInvoices() {
+    setInvoiceSyncing(true);
+    setBillingInvoiceError("");
+    setError("");
+    setNotice("");
+    let cursor = invoiceSyncCursor;
+    let hasMore = true;
+    let pages = 0;
+    let synced = 0;
+    let unrelated = 0;
+    try {
+      while (hasMore && pages < 10) {
+        const response = await fetch("/api/saas/super-admin/invoices", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(cursor ? { startingAfter: cursor } : {}),
+        });
+        const result = await response.json() as {
+          error?: string;
+          synced?: number;
+          unrelated?: number;
+          hasMore?: boolean;
+          nextCursor?: string | null;
+        };
+        if (!response.ok) throw new Error(result.error || "Could not import Stripe invoices.");
+        if (typeof result.hasMore !== "boolean" ||
+            (result.hasMore && typeof result.nextCursor !== "string")) {
+          throw new Error("Stripe returned an incomplete invoice import page.");
+        }
+        synced += Number(result.synced ?? 0);
+        unrelated += Number(result.unrelated ?? 0);
+        hasMore = result.hasMore;
+        cursor = result.nextCursor ?? null;
+        setInvoiceSyncCursor(cursor);
+        setInvoiceSyncComplete(!hasMore);
+        pages += 1;
+      }
+      setNotice(hasMore
+        ? `Imported ${synced} tenant invoices in this batch. Continue to import the next Stripe pages.`
+        : `Stripe invoice import complete. Synced ${synced} tenant invoices; skipped ${unrelated} unrelated invoices.`);
+      await loadData();
+      setBillingInvoiceReload((current) => current + 1);
+    } catch (requestError) {
+      setBillingInvoiceError(
+        requestError instanceof Error ? requestError.message : "Could not import Stripe invoices."
+      );
+    } finally {
+      setInvoiceSyncing(false);
+    }
+  }
+
   function editPlan(plan: Plan) {
     setEditingPlanId(String(plan.id));
     setSelectedPlanId(String(plan.id));
@@ -376,7 +526,9 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
     ["Active tenants", data?.metrics.active_organizations],
     ["Accounts", data?.metrics.users],
     ["Stores", data?.metrics.stores],
-    ["Active / trial subscriptions", data?.metrics.paying_or_trialing],
+    ["Active Stripe subscriptions", data?.metrics.active_stripe_subscriptions],
+    ["Trialing subscriptions", data?.metrics.trialing_subscriptions],
+    ["Tenants with paid invoices", data?.metrics.paid_invoice_tenants],
     ["Payment attention", data?.metrics.payment_attention],
     ["Canceled subscriptions", data?.metrics.canceled_subscriptions],
     ["Pending webhooks", data?.metrics.pending_webhooks],
@@ -452,6 +604,8 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                 ? "Review tenant profiles, usage, owners, and access status."
                 : activePanel === "subscriptions"
                   ? "Monitor billing state, subscription periods, and payment follow-up."
+                  : activePanel === "billing"
+                    ? "Track paid tenants, Stripe invoice history, and payment failures."
                   : activePanel === "plans"
                     ? "Manage platform plans, entitlements, and Stripe price mappings."
                     : activePanel === "blogs"
@@ -546,7 +700,142 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                   </div>
                 </section>
               </div>
-              <p className="saas-admin-warning">Billing in this console displays stored subscription and webhook state. It does not charge cards, issue refunds, or synchronize subscription changes with Stripe yet.</p>
+              <p className="saas-admin-warning">Stripe invoice history is synced from signed webhooks and can be backfilled from Stripe. This console does not charge cards or issue refunds.</p>
+            </section>
+          )}
+
+          {activePanel === "billing" && (
+            <section className="platform-admin-overview">
+              <div className="saas-admin-metrics">
+                {[
+                  ["Tenants with paid invoices", data.metrics.paid_invoice_tenants],
+                  ["Active Stripe subscriptions", data.metrics.active_stripe_subscriptions],
+                  ["Trialing subscriptions", data.metrics.trialing_subscriptions],
+                  ["Paid invoices", data.metrics.paid_invoice_count],
+                  ["Open invoices", data.metrics.open_invoice_count],
+                  ["Failed invoices", data.metrics.failed_invoice_count],
+                ].map(([label, value]) => (
+                  <article className="saas-card" key={label}>
+                    <span className="muted">{label}</span>
+                    <strong>{displayNumber(value)}</strong>
+                  </article>
+                ))}
+              </div>
+
+              <section className="saas-card">
+                <div className="saas-section-heading">
+                  <div><span className="muted">COLLECTED PAYMENTS</span><h2>Paid invoice totals</h2></div>
+                  <small>All time · totals stay separated by currency</small>
+                </div>
+                <div className="saas-table-wrap">
+                  <table className="saas-table">
+                    <thead><tr><th>Currency</th><th>Paid invoices</th><th>Total collected</th></tr></thead>
+                    <tbody>
+                      {data.billingRevenue.map((revenue) => (
+                        <tr key={revenue.currency}>
+                          <td>{revenue.currency.toUpperCase()}</td>
+                          <td>{displayNumber(revenue.paid_invoice_count)}</td>
+                          <td>{displayStripeAmount(revenue.amount_paid_minor, revenue.currency)}</td>
+                        </tr>
+                      ))}
+                      {!data.billingRevenue.length && (
+                        <tr><td colSpan={3}>No paid invoices have been recorded yet.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="saas-card">
+                <div className="saas-section-heading">
+                  <div><span className="muted">TENANT BILLING</span><h2>Invoice history</h2></div>
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={invoiceSyncing || busy}
+                    onClick={() => void syncStripeInvoices()}
+                  >
+                    {invoiceSyncing
+                      ? "Importing invoices…"
+                      : invoiceSyncCursor
+                        ? "Continue Stripe import"
+                        : invoiceSyncComplete
+                          ? "Re-import Stripe invoices"
+                          : "Import existing Stripe invoices"}
+                  </button>
+                </div>
+                <p>New invoices arrive through Stripe webhooks. Import is safe to repeat and processes up to 1,000 invoices per batch.</p>
+                <label className="search-field saas-admin-search">
+                  <span aria-hidden="true">⌕</span>
+                  <input
+                    type="search"
+                    aria-label="Search tenant invoices"
+                    placeholder="Search tenant, owner, or invoice…"
+                    value={billingInvoiceSearch}
+                    onChange={(event) => {
+                      setBillingInvoiceSearch(event.target.value);
+                      setBillingInvoicePage(1);
+                    }}
+                  />
+                </label>
+                {billingInvoiceError && <div className="notice error" role="alert">{billingInvoiceError}</div>}
+                <div className="saas-table-wrap">
+                  <table className="saas-table">
+                    <thead>
+                      <tr>
+                        <th>Tenant / owner</th><th>Invoice</th><th>Created</th><th>Due</th>
+                        <th>Amount due</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Attempts</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {billingInvoices.map((invoice) => (
+                        <tr key={invoice.stripe_invoice_id}>
+                          <td>{invoice.organization_name}<br /><small>{invoice.owner_email}</small></td>
+                          <td>{invoice.invoice_number ?? invoice.stripe_invoice_id}<br /><small>{invoice.stripe_invoice_id}</small></td>
+                          <td>{displayDate(invoice.created_at_stripe)}</td>
+                          <td>{displayDate(invoice.due_date)}</td>
+                          <td>{displayStripeAmount(invoice.amount_due, invoice.currency)}</td>
+                          <td>{displayStripeAmount(invoice.amount_paid, invoice.currency)}</td>
+                          <td>{displayStripeAmount(invoice.amount_remaining, invoice.currency)}</td>
+                          <td>
+                            <span className={`saas-admin-status ${invoice.status === "paid" ? "active" : invoice.status === "open" ? "past_due" : "suspended"}`}>
+                              {invoice.status === "open" && (Number(invoice.attempt_count) > 0 || invoice.last_payment_failed_at)
+                                ? "payment failed"
+                                : invoice.status.replaceAll("_", " ")}
+                            </span>
+                          </td>
+                          <td>{displayNumber(invoice.attempt_count)}</td>
+                        </tr>
+                      ))}
+                      {!billingInvoicesLoading && !billingInvoices.length && (
+                        <tr><td colSpan={9}>No matching tenant invoices found.</td></tr>
+                      )}
+                      {billingInvoicesLoading && (
+                        <tr><td colSpan={9}>Loading invoices…</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="saas-admin-actions">
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={billingInvoicesLoading || billingInvoicePage <= 1}
+                    onClick={() => setBillingInvoicePage((page) => Math.max(1, page - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span>Page {billingInvoicePage}</span>
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={billingInvoicesLoading || !billingInvoiceHasMore}
+                    onClick={() => setBillingInvoicePage((page) => page + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              </section>
             </section>
           )}
 
@@ -726,7 +1015,7 @@ export function SaasSuperAdmin({ user }: { user: SaasUser }) {
                         <label className="saas-admin-checkbox"><input type="checkbox" checked={subscriptionForm.cancelAtPeriodEnd} onChange={(event) => setSubscriptionForm({ ...subscriptionForm, cancelAtPeriodEnd: event.target.checked })} />Cancel at period end</label>
                         <button className="button primary" disabled={busy || !plans.some((plan) => String(plan.id) === subscriptionForm.planId && plan.active)}>Save subscription record</button>
                       </form>
-                      <p className="saas-admin-warning">Administrative record only: Stripe checkout, invoicing, refunds, and webhook-driven synchronization are not connected in this build.</p>
+                      <p className="saas-admin-warning">This form changes the local subscription record only. Use Stripe for charges, refunds, or Stripe-side subscription changes; invoice history is available in Billing overview.</p>
                     </section>}
                   </>
                 ) : <section className="saas-card saas-empty-state"><strong>{visibleTenants.length ? "Select a tenant" : activePanel === "subscriptions" ? "No subscription selected" : "No tenant selected"}</strong></section>}
