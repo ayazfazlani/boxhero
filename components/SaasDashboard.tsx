@@ -61,7 +61,11 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
                 ? "No expiration date"
                 : user.organization.subscription_status}
           </p>
-          <p className="muted">Online billing and plan management are not connected yet.</p>
+          <p className="muted">
+            {user.organizationPermissions.includes("billing.manage")
+              ? <>Manage your subscription, payment method, and invoices in <Link href="/app/admin/plans">Plans &amp; billing</Link>.</>
+              : "Ask an account owner to manage subscription and billing settings."}
+          </p>
         </article>
         <article className="saas-card saas-wide">
           <span className="muted">CATEGORY WORKSPACE</span>

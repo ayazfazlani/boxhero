@@ -97,12 +97,19 @@ function humanize(value: string | null) {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export function SaasBilling() {
+export function SaasBilling({
+  checkoutStatus,
+}: {
+  checkoutStatus?: "success" | "cancelled";
+}) {
   const [data, setData] = useState<BillingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [visibleCheckoutStatus, setVisibleCheckoutStatus] = useState<
+    "success" | "cancelled" | null
+  >(null);
 
   const loadBilling = useCallback(async (cursor?: string, append = false) => {
     if (!append) setLoading(true);
@@ -128,6 +135,10 @@ export function SaasBilling() {
   useEffect(() => {
     void loadBilling();
   }, [loadBilling]);
+
+  useEffect(() => {
+    setVisibleCheckoutStatus(checkoutStatus ?? null);
+  }, [checkoutStatus]);
 
   async function submit(action: string, payload: Record<string, string> = {}) {
     setBusy(action);
@@ -178,6 +189,16 @@ export function SaasBilling() {
 
       {error && <div className="saas-billing-alert error" role="alert">{error}</div>}
       {notice && <div className="saas-billing-alert success" role="status">{notice}</div>}
+      {visibleCheckoutStatus === "success" && (
+        <div className="saas-billing-alert success" role="status">
+          Checkout completed. Your subscription details may take a moment to update; use Refresh if needed.
+        </div>
+      )}
+      {visibleCheckoutStatus === "cancelled" && (
+        <div className="saas-billing-alert" role="status">
+          Checkout was canceled. No payment was completed.
+        </div>
+      )}
       {data?.billingError && <div className="saas-billing-alert error" role="status">{data.billingError}</div>}
       {loading && !data && <PageContentSkeleton />}
 

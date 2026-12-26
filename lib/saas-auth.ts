@@ -101,7 +101,7 @@ export async function createSaasSession(userId: number, organizationId: number) 
   cookieStore.set(cookieName, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
+    sameSite: "lax",
     path: "/",
     maxAge: sessionLifetimeSeconds,
   });
