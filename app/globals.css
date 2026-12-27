@@ -502,7 +502,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .auth-card h1 { margin: 0 0 24px; color: #111827; font: 700 24px "Segoe UI", sans-serif; text-align: center; }
 .auth-card input { width: 100%; height: 42px; border: 1px solid #d1d5db; border-radius: 4px; padding: 0 12px; }
 .auth-card select { width: 100%; height: 42px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; padding: 0 12px; }
-.auth-card .button.primary { background: #3b82f6; }
+.auth-card .button.primary { background: var(--green); }
 .auth-card .muted { margin: -7px 0 17px; line-height: 1.6; }
 .auth-links { display: grid; justify-items: center; gap: 10px; margin-top: 18px; color: var(--green); font-size: 11px; font-weight: 600; }
 .saas-shell { min-height: 100vh; background: #f5f7f5; padding: 8px; color: #23332a; }
@@ -5105,4 +5105,132 @@ tbody tr:last-child td { border-bottom: 0; }
 .saas-shell .saas-billing-plan-title span,
 .saas-shell .saas-billing-plan-title > small {
   border-radius: var(--saas-app-surface-radius);
+}
+
+.saas-register-page,
+.saas-login-page {
+  align-items: center;
+  padding: 40px 24px;
+  background: radial-gradient(ellipse at top left, #eaf5ed 0, #f5f8f5 46%, #f3f6f4 100%);
+}
+.saas-auth-layout {
+  display: grid;
+  width: min(1060px, 100%);
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  overflow: hidden;
+  border: 1px solid #dce8df;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgb(31 65 44 / 12%);
+}
+.saas-register-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: linear-gradient(145deg, #155b3b, #10432e);
+  padding: clamp(30px, 5vw, 58px);
+  color: #fff;
+}
+.saas-register-intro .saas-auth-brand { color: #fff; font-size: 15px; letter-spacing: .04em; }
+.saas-register-intro .saas-auth-brand:hover { color: #d8f0df; }
+.saas-register-eyebrow { margin: 62px 0 12px; color: #b9dfc7; font-size: 10px; font-weight: 750; letter-spacing: .14em; }
+.saas-register-intro h2 { max-width: 390px; margin: 0; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.12; letter-spacing: -.04em; }
+.saas-register-description { max-width: 390px; margin: 17px 0 0; color: #e0eee5; font-size: 14px; line-height: 1.7; }
+.saas-register-benefits { display: grid; gap: 15px; margin: 31px 0 0; padding: 0; list-style: none; }
+.saas-register-benefits li { display: flex; align-items: center; gap: 11px; color: #f1f8f3; font-size: 12px; line-height: 1.5; }
+.saas-register-benefits li::before { display: grid; width: 21px; height: 21px; flex: 0 0 21px; place-items: center; border: 1px solid rgb(255 255 255 / 30%); border-radius: 50%; background: rgb(255 255 255 / 10%); color: #d8f0df; content: "✓"; font-size: 12px; }
+.saas-register-support { margin-top: auto; padding-top: 42px; color: #c7e4d0; font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
+.saas-register-support:hover { color: #fff; }
+.saas-register-card,
+.saas-login-card {
+  width: 100%;
+  max-width: none !important;
+  border-radius: 0;
+  padding: clamp(28px, 4.5vw, 52px);
+  box-shadow: none;
+}
+.saas-auth-heading { margin-bottom: 25px; }
+.saas-register-plan { display: inline-block; border: 1px solid #d5eadd; border-radius: 999px; background: #f0f8f2; padding: 6px 10px; color: #26744a; font-size: 9px; font-weight: 800; letter-spacing: .1em; }
+.saas-register-page .saas-auth-heading h1,
+.saas-login-page .saas-auth-heading h1 { margin: 15px 0 8px; color: #1b3023; font-size: clamp(23px, 2.5vw, 29px); line-height: 1.2; text-align: left; letter-spacing: -.035em; }
+.saas-auth-copy { margin: 0 !important; color: #6e7c72; font-size: 12px; line-height: 1.65; }
+.saas-auth-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px 14px; }
+.saas-register-page .saas-auth-form > label,
+.saas-register-page .saas-auth-form > label:has(input:placeholder-shown),
+.saas-login-page .saas-auth-form > label,
+.saas-login-page .saas-auth-form > label:has(input:placeholder-shown) {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  margin: 0 !important;
+  color: #435448;
+  font-size: 11px;
+  font-weight: 700;
+}
+.saas-auth-form .saas-auth-field-wide,
+.saas-auth-form .saas-auth-submit { grid-column: 1 / -1; }
+.saas-auth-form .muted { margin: 0; color: #87938a; font-size: 10px; font-weight: 400; }
+.saas-register-page .saas-auth-form input,
+.saas-register-page .saas-auth-form select,
+.saas-login-page .saas-auth-form input,
+.saas-login-page .saas-auth-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 45px;
+  border: 1px solid #dbe4dc;
+  border-radius: 7px;
+  background: #fff;
+  padding: 10px 12px;
+  color: #26382c;
+  outline: 0;
+  font-size: 12px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.saas-register-page .saas-auth-form input::placeholder,
+.saas-login-page .saas-auth-form input::placeholder { color: #a0aaa2; }
+.saas-register-page .saas-auth-form input:focus,
+.saas-register-page .saas-auth-form select:focus,
+.saas-login-page .saas-auth-form input:focus,
+.saas-login-page .saas-auth-form select:focus { border-color: #4c9b6c; box-shadow: 0 0 0 3px #e8f4eb; }
+.saas-field-hint { color: #78867c; font-size: 10px; font-weight: 400; line-height: 1.5; }
+.saas-register-optional { grid-column: 1 / -1; border-top: 1px solid #edf1ed; padding-top: 13px; }
+.saas-register-optional summary { color: #35704c; cursor: pointer; font-size: 11px; font-weight: 700; }
+.saas-register-optional summary span { color: #8a968d; font-size: 10px; font-weight: 400; }
+.saas-register-optional .saas-phone-input-row { margin-top: 14px; }
+.saas-register-page .saas-auth-submit,
+.saas-login-page .saas-auth-submit { min-height: 48px; border-radius: 7px; background: #157b55; font-size: 13px; }
+.saas-register-page .saas-auth-submit:hover:not(:disabled),
+.saas-login-page .saas-auth-submit:hover:not(:disabled) { background: #106544; }
+.saas-login-form { grid-template-columns: 1fr; gap: 19px; }
+.saas-register-page .auth-links { margin-top: 17px; font-size: 11px; }
+.saas-register-reassurance { margin: 17px 0 0; color: #829087; font-size: 10px; text-align: center; }
+
+@media (max-width: 760px) {
+  .saas-register-page,
+  .saas-login-page { align-items: flex-start; padding: 16px; }
+  .saas-auth-layout { max-width: 560px; margin: auto; grid-template-columns: 1fr; }
+  .saas-register-intro { padding: 25px 28px; }
+  .saas-register-eyebrow { margin-top: 30px; }
+  .saas-register-intro h2 { max-width: 460px; font-size: 30px; }
+  .saas-register-description { margin-top: 10px; font-size: 12px; }
+  .saas-register-benefits { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+  .saas-register-benefits li { align-items: flex-start; gap: 7px; font-size: 10px; }
+  .saas-register-benefits li::before { width: 18px; height: 18px; flex-basis: 18px; font-size: 10px; }
+  .saas-register-support { padding-top: 22px; }
+}
+@media (max-width: 480px) {
+  .saas-register-page,
+  .saas-login-page { padding: 0; background: #fff; }
+  .saas-auth-layout { border: 0; border-radius: 0; box-shadow: none; }
+  .saas-register-intro { padding: 23px 20px; }
+  .saas-register-eyebrow { margin-top: 22px; font-size: 9px; }
+  .saas-register-intro h2 { font-size: 27px; }
+  .saas-register-benefits { grid-template-columns: 1fr; gap: 10px; margin-top: 17px; }
+  .saas-register-benefits li { align-items: center; font-size: 11px; }
+  .saas-register-support { padding-top: 18px; }
+  .saas-register-card,
+  .saas-login-card { padding: 27px 20px 30px; }
+  .saas-auth-form { grid-template-columns: 1fr; gap: 16px; }
+  .saas-auth-form .saas-auth-field-wide,
+  .saas-auth-form .saas-auth-submit { grid-column: auto; }
 }

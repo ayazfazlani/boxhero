@@ -21,7 +21,6 @@ const registrationFields = {
   ownerName: "",
   email: "",
   password: "",
-  passwordConfirmation: "",
   tenantSubdomain: "",
   category: "general_retail",
   whatsappCountryCode: "",
@@ -88,7 +87,7 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(mode === "register"
-            ? values
+            ? { ...values, passwordConfirmation: values.password }
             : { email: values.email, password: values.password }),
         }
       );
@@ -115,101 +114,144 @@ export function SaasAuthForm({ mode }: { mode: Mode }) {
   }
 
   return (
-    <main className="auth-page">
-      <section className="auth-card" style={{ maxWidth: mode === "register" ? 600 : 440 }}>
-        <div style={{ marginBottom: 22 }}>
-          <Link className="saas-auth-brand" href="/">POS for Shops</Link>
-          <h1 style={{ marginTop: 8 }}>
-            {mode === "register" ? "Set up your business" : "Welcome back"}
-          </h1>
-          <p className="muted">
-            {mode === "register"
-              ? "Start on the free Starter plan—no trial or credit card. Email verification can be completed later."
-              : "Sign in to your stores, team, and business workspace."}
-          </p>
-        </div>
-        {error && (
-          <div className="notice error" role="alert">
-            {mode === "register" && creationAttempted && <strong>Account not created. </strong>}
-            {error}
-          </div>
-        )}
-        <form className="stack" onSubmit={submit}>
-          {mode === "register" && (
-            <>
+    <main className={`auth-page ${mode === "register" ? "saas-register-page" : "saas-login-page"}`}>
+      {mode === "register" ? (
+        <div className="saas-auth-layout">
+          <aside className="saas-register-intro">
+            <Link className="saas-auth-brand" href="/">POS for Shops</Link>
+            <p className="saas-register-eyebrow">MADE FOR INDEPENDENT SHOPS</p>
+            <h2>Know your stock. Keep your shop moving.</h2>
+            <p className="saas-register-description">
+              Bring sales and inventory together in one workspace, ready to use as soon as you sign up.
+            </p>
+            <ul className="saas-register-benefits">
+              <li>Point of sale and inventory in one place</li>
+              <li>Free Starter plan with no trial period</li>
+              <li>No credit card required</li>
+            </ul>
+            <Link className="saas-register-support" href="/support">Questions? Visit support</Link>
+          </aside>
+          <section className="auth-card saas-register-card">
+            <div className="saas-auth-heading">
+              <span className="saas-register-plan">FREE STARTER PLAN</span>
+              <h1>Create your business account</h1>
+              <p className="saas-auth-copy">
+                Get started in a few steps—no credit card required. You can verify your email later for account recovery.
+              </p>
+            </div>
+            {error && (
+              <div className="notice error" role="alert">
+                {creationAttempted && <strong>Account not created. </strong>}
+                {error}
+              </div>
+            )}
+            <form className="stack saas-auth-form" onSubmit={submit}>
               <label>
-                Name
+                Your name
                 <input required maxLength={160} autoComplete="name" value={values.ownerName} onChange={(event) => update("ownerName", event.target.value)} />
               </label>
               <label>
-                Business type <span className="muted">(you can change this later)</span>
+                Business type <span className="muted">(optional)</span>
                 <select value={values.category} onChange={(event) => update("category", event.target.value)}>
                   {businessCategories.map((category) => <option key={category} value={category}>{categoryLabels[category]}</option>)}
                 </select>
               </label>
-              <label>
-                Tenant subdomain
+              <label className="saas-auth-field-wide">
+                Business workspace name
                 <input required minLength={3} maxLength={32} pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="my-store" value={values.tenantSubdomain} onChange={(event) => update("tenantSubdomain", event.target.value.toLowerCase())} />
-                <small className="muted">Use 3–32 lowercase letters, numbers, or single hyphens. You’ll use this to identify your business.</small>
+                <small className="saas-field-hint">Use 3–32 lowercase letters, numbers, or single hyphens. You can use your shop name.</small>
               </label>
-              <div className="saas-phone-input-row">
-                <label>
-                  WhatsApp country code
-                  <select
-                    value={values.whatsappCountryCode}
-                    onChange={(event) => update("whatsappCountryCode", event.target.value)}
-                  >
-                    <option value="">Select country code</option>
-                    {whatsappCountryCodes.map(([country, code]) => (
-                      <option key={`${country}-${code}`} value={code}>{country} ({code})</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  WhatsApp number <span className="muted">(optional)</span>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel-national"
-                    maxLength={24}
-                    value={values.whatsappNumber}
-                    onChange={(event) => update("whatsappNumber", event.target.value)}
-                    placeholder="300 1234567"
-                  />
-                </label>
-              </div>
-              <small className="muted">Add a WhatsApp number if you’d like us to contact you for support.</small>
-            </>
-          )}
-          <label>
-            Email address
-            <input required type="email" maxLength={254} autoComplete="email" value={values.email} onChange={(event) => update("email", event.target.value)} />
-          </label>
-          <label>
-            Password
-            <input required minLength={mode === "register" ? 8 : 1} maxLength={128} type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} value={values.password} onChange={(event) => update("password", event.target.value)} />
-          </label>
-          {mode === "register" && (
-            <label>
-              Confirm password
-              <input required minLength={8} maxLength={128} type="password" autoComplete="new-password" value={values.passwordConfirmation} onChange={(event) => update("passwordConfirmation", event.target.value)} />
-            </label>
-          )}
-          <button className="button primary full" disabled={busy}>
-            {busy ? "Please wait…" : mode === "register" ? "Create business account" : "Sign in"}
-          </button>
-        </form>
-        <div className="auth-links">
-          {mode === "register" ? (
-            <Link href="/login">Already have an account? Sign in</Link>
-          ) : (
-            <>
+              <label>
+                Work email
+                <input required type="email" maxLength={254} autoComplete="email" value={values.email} onChange={(event) => update("email", event.target.value)} />
+              </label>
+              <label>
+                Create a password
+                <input required minLength={8} maxLength={128} type="password" autoComplete="new-password" value={values.password} onChange={(event) => update("password", event.target.value)} />
+                <small className="saas-field-hint">At least 8 characters.</small>
+              </label>
+              <details className="saas-register-optional saas-auth-field-wide">
+                <summary>Add a WhatsApp number <span>(optional)</span></summary>
+                <div className="saas-phone-input-row">
+                  <label>
+                    Country code
+                    <select
+                      value={values.whatsappCountryCode}
+                      onChange={(event) => update("whatsappCountryCode", event.target.value)}
+                    >
+                      <option value="">Select country code</option>
+                      {whatsappCountryCodes.map(([country, code]) => (
+                        <option key={`${country}-${code}`} value={code}>{country} ({code})</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    WhatsApp number
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel-national"
+                      maxLength={24}
+                      value={values.whatsappNumber}
+                      onChange={(event) => update("whatsappNumber", event.target.value)}
+                      placeholder="300 1234567"
+                    />
+                  </label>
+                </div>
+              </details>
+              <button className="button primary full saas-auth-submit" disabled={busy}>
+                {busy ? "Creating your workspace…" : "Create free account"}
+              </button>
+            </form>
+            <div className="auth-links">
+              <Link href="/login">Already have an account? Sign in</Link>
+            </div>
+            <p className="saas-register-reassurance">Free to start · No credit card · No trial expiration</p>
+          </section>
+        </div>
+      ) : (
+        <div className="saas-auth-layout">
+          <aside className="saas-register-intro">
+            <Link className="saas-auth-brand" href="/">POS for Shops</Link>
+            <p className="saas-register-eyebrow">YOUR SHOP, ALL IN ONE PLACE</p>
+            <h2>Welcome back. Let’s keep things moving.</h2>
+            <p className="saas-register-description">
+              Sign in to get back to your sales, stock, team, and business workspace.
+            </p>
+            <ul className="saas-register-benefits">
+              <li>Point of sale and inventory in one place</li>
+              <li>Your business workspace, ready when you are</li>
+              <li>Need a hand? Support is here to help</li>
+            </ul>
+            <Link className="saas-register-support" href="/support">Visit support</Link>
+          </aside>
+          <section className="auth-card saas-login-card">
+            <div className="saas-auth-heading">
+              <span className="saas-register-plan">SECURE SIGN IN</span>
+              <h1>Sign in to your account</h1>
+              <p className="saas-auth-copy">Use your business email and password to continue.</p>
+            </div>
+            {error && <div className="notice error" role="alert">{error}</div>}
+            <form className="stack saas-auth-form saas-login-form" onSubmit={submit}>
+              <label>
+                Email address
+                <input required type="email" maxLength={254} autoComplete="email" value={values.email} onChange={(event) => update("email", event.target.value)} />
+              </label>
+              <label>
+                Password
+                <input required type="password" autoComplete="current-password" value={values.password} onChange={(event) => update("password", event.target.value)} />
+              </label>
+              <button className="button primary full saas-auth-submit" disabled={busy}>
+                {busy ? "Signing you in…" : "Sign in"}
+              </button>
+            </form>
+            <div className="auth-links">
               <Link href="/forgot-password">Forgot your password?</Link>
               <Link href="/register">Create a business account</Link>
-            </>
-          )}
+            </div>
+          </section>
         </div>
-      </section>
+      )}
     </main>
   );
 }
