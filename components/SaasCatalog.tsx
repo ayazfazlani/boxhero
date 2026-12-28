@@ -109,6 +109,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
@@ -452,6 +453,36 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     setFormError("");
     setNotice("");
     try {
+      if (editingProductId) {
+        const product = products.find((candidate) => candidate.product_id === editingProductId);
+        if (!product) throw new Error("This product is no longer available. Refresh and try again.");
+        const response = await fetch("/api/saas/catalog", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "product.details.update",
+            storeId: Number(storeId),
+            productId: Number(editingProductId),
+            name,
+            brand,
+            categoryName: productCategory.trim(),
+            variants: variants.map((variant, index) => ({
+              variantId: Number(product.variants[index]?.variant_id),
+              sku: variant.sku,
+              price: Number(variant.price),
+              cost: Number(variant.cost),
+            })),
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not update product.");
+        setEditingProductId(null);
+        setFormOpen(false);
+        setNotice("Product details updated.");
+        await loadCatalog();
+        return;
+      }
+
       const payloadVariants = variants.map((variant) => ({
         sku: variant.sku,
         barcode: variant.barcode,
@@ -489,6 +520,51 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       await loadCatalog();
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Could not save product.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function editProduct(product: Product) {
+    setFormError("");
+    setEditingProductId(product.product_id);
+    setName(product.name);
+    setBrand(product.brand ?? "");
+    setProductCategory(product.category_name ?? "");
+    setVariants(product.variants.map((variant) => ({
+      sku: variant.sku ?? "",
+      barcode: "",
+      options: "",
+      price: variant.price,
+      cost: variant.cost,
+      quantity: "0",
+      locationId: "",
+    })));
+    setFormOpen(true);
+  }
+
+  async function deleteProduct(product: Product) {
+    if (!window.confirm(`Delete "${product.name}" from this store? Its sales and stock history will be kept.`)) return;
+    setBusy(true);
+    setNotice("");
+    setFormError("");
+    try {
+      const response = await fetch("/api/saas/catalog", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "product.archive",
+          storeId: Number(storeId),
+          productId: Number(product.product_id),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not delete product.");
+      setSelectedProductId("");
+      setNotice("Product deleted. Its sales and stock history are preserved.");
+      await loadCatalog();
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not delete product.");
     } finally {
       setBusy(false);
     }
@@ -544,6 +620,11 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
           {selectedStore?.permissions.includes("catalog.manage") && selectedStore.permissions.includes("inventory.manage") && (
             <button className="button primary" onClick={() => {
               setFormError("");
+              setEditingProductId(null);
+              setName("");
+              setBrand("");
+              setProductCategory("");
+              setImageUrls([]);
               setFormOpen(true);
               setVariants([freshVariant(catalog?.locations[0]?.id.toString() ?? "")]);
             }}>Add product</button>
@@ -655,6 +736,15 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                       </div>
                       <span className="saas-product-count">{selectedProduct.variants.length} {selectedProduct.variants.length === 1 ? "variant" : "variants"}</span>
                     </header>
+                    {selectedStore?.permissions.includes("catalog.manage") && (
+                      <div className="saas-product-actions">
+                        <button className="button" type="button" onClick={() => editProduct(selectedProduct)}>Edit product</button>
+                        <button className="button danger" type="button" disabled={busy} onClick={() => void deleteProduct(selectedProduct)}>Delete product</button>
+                      </div>
+                    )}
+                    {selectedStore?.permissions.includes("inventory.manage") && (
+                      <Link className="button saas-adjust-product-link" href="/app/adjust">Adjust stock</Link>
+                    )}
                     {catalog.barcodeScanningEnabled && (
                       <button className="button" type="button" onClick={() => prepareLabels(selectedProduct)}>Print labels</button>
                     )}
@@ -717,7 +807,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
           if (event.target === event.currentTarget && !busy) setFormOpen(false);
         }}>
           <section className="modal-card saas-product-modal" role="dialog" aria-modal="true" aria-labelledby="saas-product-title">
-            <header><h2 id="saas-product-title">Add a product</h2><button className="icon-button" disabled={busy} onClick={() => setFormOpen(false)} aria-label="Close">×</button></header>
+            <header><h2 id="saas-product-title">{editingProductId ? "Edit product" : "Add a product"}</h2><button className="icon-button" disabled={busy} onClick={() => setFormOpen(false)} aria-label="Close">×</button></header>
             {formError && <div className="notice error" role="alert">{formError}</div>}
             <form className="stack" onSubmit={(event) => void createProduct(event)}>
               <div className="form-grid">
@@ -754,16 +844,16 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
               )}
               {variants.map((variant, index) => (
                 <fieldset className="saas-variant-form" key={index}>
-                  <legend>Product details</legend>
+                  <legend>{editingProductId ? `Variant ${index + 1}` : "Product details"}</legend>
                   <div className="form-grid">
                     <label>SKU<input maxLength={128} value={variant.sku} onChange={(event) => updateVariant(index, "sku", event.target.value)} placeholder="Leave blank to generate automatically" /></label>
                     <label>Unit cost ({catalog.store.default_currency})<input required min="0" step="0.0001" type="number" value={variant.cost} onChange={(event) => updateVariant(index, "cost", event.target.value)} /></label>
                     <label>Sale price ({catalog.store.default_currency})<input required min="0" step="0.0001" type="number" value={variant.price} onChange={(event) => updateVariant(index, "price", event.target.value)} /></label>
-                    <label>Starting quantity<input required min="0" max="1000000" step="1" type="number" value={variant.quantity} onChange={(event) => updateVariant(index, "quantity", event.target.value)} /></label>
+                    {!editingProductId && <label>Starting quantity<input required min="0" max="1000000" step="1" type="number" value={variant.quantity} onChange={(event) => updateVariant(index, "quantity", event.target.value)} /></label>}
                   </div>
-                  {defaultLocation && <p className="saas-auto-location">Stock location: <strong>{defaultLocation.name}{defaultLocation.city ? ` · ${defaultLocation.city}` : ""}</strong> (default for {selectedStore?.name ?? catalog.store.name})</p>}
-                  {!defaultLocation && <p className="form-error">Add an inventory location to this store before adding products.</p>}
-                  {catalog.barcodeScanningEnabled && (
+                  {!editingProductId && defaultLocation && <p className="saas-auto-location">Stock location: <strong>{defaultLocation.name}{defaultLocation.city ? ` · ${defaultLocation.city}` : ""}</strong> (default for {selectedStore?.name ?? catalog.store.name})</p>}
+                  {!editingProductId && !defaultLocation && <p className="form-error">Add an inventory location to this store before adding products.</p>}
+                  {!editingProductId && catalog.barcodeScanningEnabled && (
                     <div className="saas-optional-field">
                       <label>Barcode<input maxLength={128} autoComplete="off" value={variant.barcode} onChange={(event) => updateVariant(index, "barcode", event.target.value)} /></label>
                       <button type="button" className="button" onClick={() => {
@@ -783,7 +873,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
               ))}
               <div className="modal-actions">
                 <button className="button" type="button" disabled={busy} onClick={() => setFormOpen(false)}>Cancel</button>
-                <button className="button primary" disabled={busy || uploadingImages}>{busy ? "Saving…" : "Save product"}</button>
+                <button className="button primary" disabled={busy || uploadingImages}>{busy ? "Saving…" : editingProductId ? "Save changes" : "Save product"}</button>
               </div>
             </form>
           </section>

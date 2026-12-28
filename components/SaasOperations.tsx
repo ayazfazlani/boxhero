@@ -551,11 +551,11 @@ export function SaasOperations({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleBarcodeScan]);
 
-  function setIssueQuantity(variantId: string, value: string) {
+  function setIssueQuantity(variantId: string, value: string, maximum = 1_000_000) {
     setSelectedForIssue((current) => {
       if (!value.trim()) return { ...current, [variantId]: 0 };
       const parsed = Number(value);
-      if (!Number.isSafeInteger(parsed) || parsed < 0) return current;
+      if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > maximum) return current;
       return { ...current, [variantId]: parsed };
     });
   }
@@ -974,8 +974,15 @@ export function SaasOperations({
                                   <strong>{variant.product_name}</strong>
                                   <small>{variant.sku || displayOptions(variant.options) || "Default variant"} · Available {quantityLabel(available)}</small>
                                 </span>
-                                <label>
-                                  Qty
+                                <div className="saas-quantity-stepper">
+                                <span>Qty</span>
+                                <div>
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease ${variant.product_name} quantity`}
+                                  disabled={selectedQuantity <= 1}
+                                  onClick={() => setIssueQuantity(variant.variant_id, String(selectedQuantity - 1), available)}
+                                >−</button>
                                   <input
                                     aria-label={`Selected quantity for ${variant.product_name}`}
                                     type="number"
@@ -983,17 +990,16 @@ export function SaasOperations({
                                     max={available}
                                     step="1"
                                     value={selectedQuantity || ""}
-                                    onChange={(event) => {
-                                      const value = event.target.value;
-                                      setSelectedForReceive((current) => {
-                                        if (!value.trim()) return { ...current, [variant.variant_id]: 0 };
-                                        const parsed = Number(value);
-                                        if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 1_000_000) return current;
-                                        return { ...current, [variant.variant_id]: parsed };
-                                      });
-                                    }}
+                                    onChange={(event) => setIssueQuantity(variant.variant_id, event.target.value, available)}
                                   />
-                                </label>
+                                  <button
+                                    type="button"
+                                    aria-label={`Increase ${variant.product_name} quantity`}
+                                    disabled={selectedQuantity >= available}
+                                    onClick={() => setIssueQuantity(variant.variant_id, String(selectedQuantity + 1), available)}
+                                  >+</button>
+                                  </div>
+                                </div>
                                 <button
                                   type="button"
                                   className="saas-remove-selected"
@@ -1843,24 +1849,30 @@ export function SaasOperations({
                   </div>
                 ))}
               </div>
-              <div className="saas-checkout-fields">
-                <label>Customer name<input maxLength={120} value={coCustomerName} onChange={(event) => setCoCustomerName(event.target.value)} /></label>
-                <label>Customer phone<input maxLength={40} value={coCustomerPhone} onChange={(event) => setCoCustomerPhone(event.target.value)} /></label>
-                <label>Discount type<select value={coDiscountType} onChange={(event) => setCoDiscountType(event.target.value as "percent" | "fixed")}><option value="percent">Percent</option><option value="fixed">Fixed amount</option></select></label>
-                <label>Discount {coDiscountType === "percent" ? "(%)" : `(${currency})`}<input type="number" min="0" max={coDiscountType === "percent" ? 100 : undefined} step="0.01" value={coDiscountValue} onChange={(event) => setCoDiscountValue(event.target.value)} /></label>
-                <label>Tax rate (%)<input type="number" min="0" max="100" step="0.01" value={coTaxRate} onChange={(event) => setCoTaxRate(event.target.value)} /></label>
-                <label>Payment method<select value={coPaymentMethod} onChange={(event) => setCoPaymentMethod(event.target.value as typeof coPaymentMethod)}><option value="cash">Cash</option><option value="card">Card</option><option value="online">Online</option><option value="credit">Credit</option></select></label>
-                <label>Amount paid ({currency})<input type="number" min="0" step="0.01" disabled={coPaymentMethod === "credit"} value={coPaymentMethod === "credit" ? 0 : coPaidAmount} placeholder={checkoutTotal.toFixed(2)} onChange={(event) => setCoPaidAmount(event.target.value)} /></label>
-                <label className="saas-checkout-notes">Notes<input maxLength={400} value={coNotes} onChange={(event) => setCoNotes(event.target.value)} /></label>
+              <div className="saas-checkout-quick-total">
+                <span>Total</span><strong>{currencyLabel(checkoutTotal, currency)}</strong>
               </div>
-              <dl className="saas-checkout-totals">
-                <div><dt>Subtotal</dt><dd>{currencyLabel(checkoutSubtotal, currency)}</dd></div>
-                <div><dt>Discount</dt><dd>−{currencyLabel(checkoutDiscountAmt, currency)}</dd></div>
-                <div><dt>Tax</dt><dd>{currencyLabel(checkoutTaxAmt, currency)}</dd></div>
-                <div className="saas-checkout-total"><dt>Total</dt><dd>{currencyLabel(checkoutTotal, currency)}</dd></div>
-                <div><dt>Amount due</dt><dd>{currencyLabel(Math.max(0, checkoutTotal - checkoutPaid), currency)}</dd></div>
-                <div><dt>Change</dt><dd>{currencyLabel(checkoutChange, currency)}</dd></div>
-              </dl>
+              <details className="saas-checkout-optional">
+                <summary>Add customer, discount, tax, or payment details <span>(optional)</span></summary>
+                <div className="saas-checkout-fields">
+                  <label>Customer name<input maxLength={120} value={coCustomerName} onChange={(event) => setCoCustomerName(event.target.value)} /></label>
+                  <label>Customer phone<input maxLength={40} value={coCustomerPhone} onChange={(event) => setCoCustomerPhone(event.target.value)} /></label>
+                  <label>Discount type<select value={coDiscountType} onChange={(event) => setCoDiscountType(event.target.value as "percent" | "fixed")}><option value="percent">Percent</option><option value="fixed">Fixed amount</option></select></label>
+                  <label>Discount {coDiscountType === "percent" ? "(%)" : `(${currency})`}<input type="number" min="0" max={coDiscountType === "percent" ? 100 : undefined} step="0.01" value={coDiscountValue} onChange={(event) => setCoDiscountValue(event.target.value)} /></label>
+                  <label>Tax rate (%)<input type="number" min="0" max="100" step="0.01" value={coTaxRate} onChange={(event) => setCoTaxRate(event.target.value)} /></label>
+                  <label>Payment method<select value={coPaymentMethod} onChange={(event) => setCoPaymentMethod(event.target.value as typeof coPaymentMethod)}><option value="cash">Cash</option><option value="card">Card</option><option value="online">Online</option><option value="credit">Credit</option></select></label>
+                  <label>Amount paid ({currency})<input type="number" min="0" step="0.01" disabled={coPaymentMethod === "credit"} value={coPaymentMethod === "credit" ? 0 : coPaidAmount} placeholder={checkoutTotal.toFixed(2)} onChange={(event) => setCoPaidAmount(event.target.value)} /></label>
+                  <label className="saas-checkout-notes">Notes<input maxLength={400} value={coNotes} onChange={(event) => setCoNotes(event.target.value)} /></label>
+                </div>
+                <dl className="saas-checkout-totals">
+                  <div><dt>Subtotal</dt><dd>{currencyLabel(checkoutSubtotal, currency)}</dd></div>
+                  <div><dt>Discount</dt><dd>−{currencyLabel(checkoutDiscountAmt, currency)}</dd></div>
+                  <div><dt>Tax</dt><dd>{currencyLabel(checkoutTaxAmt, currency)}</dd></div>
+                  <div className="saas-checkout-total"><dt>Total</dt><dd>{currencyLabel(checkoutTotal, currency)}</dd></div>
+                  <div><dt>Amount due</dt><dd>{currencyLabel(Math.max(0, checkoutTotal - checkoutPaid), currency)}</dd></div>
+                  <div><dt>Change</dt><dd>{currencyLabel(checkoutChange, currency)}</dd></div>
+                </dl>
+              </details>
               {formError && <p className="notice error" role="alert">{formError}</p>}
               <div className="modal-actions">
                 <button type="button" className="button" disabled={busy} onClick={() => setCheckoutOpen(false)}>Cancel</button>

@@ -356,6 +356,92 @@ export async function POST(request: Request) {
         );
       });
     }
+    if (value.action === "product.details.update") {
+      const productId = numericValue(value.productId);
+      const name = typeof value.name === "string" ? value.name.trim() : "";
+      const brand = typeof value.brand === "string" ? value.brand.trim() : "";
+      const categoryName = typeof value.categoryName === "string" ? value.categoryName.trim() : "";
+      if (!Number.isSafeInteger(productId) || productId! < 1 ||
+          !name || name.length > 255 || brand.length > 160 || categoryName.length > 120 ||
+          !Array.isArray(value.variants) || value.variants.length < 1 || value.variants.length > 100) {
+        return fail(400, "Enter a product name, valid brand and category, and its variant details.");
+      }
+      const variants: Array<{ id: number; sku: string; price: number; cost: number }> = [];
+      const seenVariantIds = new Set<number>();
+      for (const candidate of value.variants) {
+        if (!isObject(candidate)) return fail(400, "Enter valid product variant details.");
+        const variantId = numericValue(candidate.variantId);
+        const sku = typeof candidate.sku === "string" ? candidate.sku.trim() : "";
+        const price = numericValue(candidate.price);
+        const cost = numericValue(candidate.cost);
+        if (!Number.isSafeInteger(variantId) || variantId! < 1 || seenVariantIds.has(variantId!) ||
+            sku.length > 128 || price === null || price < 0 || cost === null || cost < 0) {
+          return fail(400, "Each variant needs a unique ID, valid SKU, and non-negative price and cost.");
+        }
+        seenVariantIds.add(variantId!);
+        variants.push({ id: variantId!, sku, price, cost });
+      }
+      try {
+        return await withSaasTenant(user.organization.id, user.id, () =>
+          saasTransaction(async () => {
+            const updated = await saasQuery(
+              `UPDATE products
+               SET name = $4, brand = $5, category_name = NULLIF($6, ''), updated_at = now()
+               WHERE organization_id = $1 AND store_id = $2 AND id = $3 AND status = 'active'`,
+              [user.organization.id, storeId, productId, name, brand || null, categoryName]
+            );
+            if (!updated.rowCount) return fail(404, "Active product not found.");
+            for (const variant of variants) {
+              const changed = await saasQuery(
+                `UPDATE product_variants
+                 SET sku = NULLIF($5, ''), price = $6, cost = $7, updated_at = now()
+                 WHERE organization_id = $1 AND store_id = $2 AND product_id = $3
+                   AND id = $4 AND active = true`,
+                [user.organization.id, storeId, productId, variant.id, variant.sku, variant.price, variant.cost]
+              );
+              if (!changed.rowCount) {
+                throw new Error("One or more variants are no longer available for this product.");
+              }
+            }
+            return NextResponse.json(
+              { message: "Product details updated." },
+              { headers: { "cache-control": "no-store" } }
+            );
+          })
+        );
+      } catch (error) {
+        if (pgErrorCode(error) === "23505") {
+          return fail(409, "That SKU is already in use in this store.");
+        }
+        throw error;
+      }
+    }
+    if (value.action === "product.archive") {
+      const productId = numericValue(value.productId);
+      if (!Number.isSafeInteger(productId) || productId! < 1) {
+        return fail(400, "Choose a valid product.");
+      }
+      return await withSaasTenant(user.organization.id, user.id, () =>
+        saasTransaction(async () => {
+          const archived = await saasQuery(
+            `UPDATE products
+             SET status = 'archived', public_published = false, updated_at = now()
+             WHERE organization_id = $1 AND store_id = $2 AND id = $3 AND status = 'active'`,
+            [user.organization.id, storeId, productId]
+          );
+          if (!archived.rowCount) return fail(404, "Active product not found.");
+          await saasQuery(
+            `UPDATE product_variants SET active = false, updated_at = now()
+             WHERE organization_id = $1 AND store_id = $2 AND product_id = $3`,
+            [user.organization.id, storeId, productId]
+          );
+          return NextResponse.json(
+            { message: "Product deleted. Its sales and stock history are preserved." },
+            { headers: { "cache-control": "no-store" } }
+          );
+        })
+      );
+    }
     if (!hasSaasPermission(user, "inventory.manage", storeId!)) {
       return fail(403, "You do not have permission to receive initial stock in this store.");
     }
