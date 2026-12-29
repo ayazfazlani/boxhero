@@ -59,8 +59,8 @@ function dateLabel(value: string) {
 }
 
 export function SaasReports({ user }: { user: SaasUser }) {
-  const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
-  const [storeId, setStoreId] = useState(String(selectedStoreId || user.stores[0]?.id || ""));
+  const { selectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const storeId = String(selectedStoreId || user.stores[0]?.id || "");
   const [period, setPeriod] = useState<Period>("month");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -69,16 +69,6 @@ export function SaasReports({ user }: { user: SaasUser }) {
   const [error, setError] = useState("");
   const [activeReceipt, setActiveReceipt] = useState<POSReceiptData | null>(null);
   const activeRequestRef = useRef(0);
-
-  useEffect(() => {
-    if (
-      selectedStoreId &&
-      String(selectedStoreId) !== storeId &&
-      user.stores.some((store) => store.id === selectedStoreId)
-    ) {
-      setStoreId(String(selectedStoreId));
-    }
-  }, [selectedStoreId, storeId, user.stores]);
 
   const loadReports = useCallback(async () => {
     if (!storeId) {
@@ -141,25 +131,6 @@ export function SaasReports({ user }: { user: SaasUser }) {
           <h1>Sales Reports</h1>
           <p>Review POS & storefront bills, revenue totals, top-selling products, and re-print customer receipts.</p>
         </div>
-        {user.stores.length > 1 && (
-          <label className="saas-inline-field">
-            <span>Store</span>
-            <select
-              value={storeId}
-              onChange={(event) => {
-                const nextId = Number(event.target.value);
-                setStoreId(event.target.value);
-                setSelectedStoreId(nextId);
-              }}
-            >
-              {user.stores.map((store) => (
-                <option key={store.id} value={store.id}>
-                  {store.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
       </header>
 
       <section className="saas-card pos-reports-toolbar">

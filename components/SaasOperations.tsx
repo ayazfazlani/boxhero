@@ -133,14 +133,14 @@ export function SaasOperations({
   user: SaasUser;
   section: Section;
 }) {
-  const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
-  const [storeId, setStoreId] = useState(String(selectedStoreId || user.stores[0]?.id || ""));
+  const { selectedStoreId, selectedLocationId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const storeId = String(selectedStoreId || user.stores[0]?.id || "");
+  const locationId = selectedLocationId;
   const [data, setData] = useState<InventoryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [variantId, setVariantId] = useState("");
-  const [locationId, setLocationId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [unitCost, setUnitCost] = useState("");
   const [busy, setBusy] = useState(false);
@@ -196,19 +196,25 @@ export function SaasOperations({
   const content = sectionContent[section];
 
   useEffect(() => {
-    if (selectedStoreId && String(selectedStoreId) !== storeId &&
-        user.stores.some((store) => store.id === selectedStoreId)) {
-      setStoreId(String(selectedStoreId));
-      setData(null);
-      setLoading(true);
-      setLocationId("");
-      setVariantId("");
-      setSelectedForReceive({});
-      setSelectedForIssue({});
-      setStockSearch("");
-      setHistoryFilter("today");
-    }
-  }, [selectedStoreId, storeId, user.stores]);
+    setData(null);
+    setLoading(true);
+    setVariantId("");
+    setSelectedForReceive({});
+    setSelectedForIssue({});
+    setStockSearch("");
+    setHistoryFilter("today");
+    setTransactionSearch("");
+    setSummarySearch("");
+    setSummaryStart("");
+    setSummaryEnd("");
+    setSelectedMovementId("");
+  }, [storeId]);
+
+  useEffect(() => {
+    setVariantId("");
+    setSelectedForReceive({});
+    setSelectedForIssue({});
+  }, [locationId]);
 
   const loadData = useCallback(async () => {
     if (!storeId) {
@@ -252,12 +258,6 @@ export function SaasOperations({
     if (section === "stock-out" && storeId) void loadInvoices();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [section, storeId]);
-
-  useEffect(() => {
-    if (data?.locations.length && !locationId) {
-      setLocationId(String(data.locations[0].id));
-    }
-  }, [data, locationId]);
 
   const needsStockForm = section === "stock-in" || section === "stock-out" || section === "adjust";
   const activeStore = user.stores.find((store) => String(store.id) === storeId);
@@ -565,6 +565,7 @@ export function SaasOperations({
     setFormError("");
     setNotice("");
     try {
+      if (!locationId) throw new Error("Choose the current inventory location in the top bar before receiving stock.");
       const items = selectedReceiveItems.map(({ variant, quantity }) => ({
         variantId: Number(variant.variant_id),
         quantity,
@@ -597,6 +598,10 @@ export function SaasOperations({
   function openCheckout() {
     setFormError("");
     setNotice("");
+    if (!locationId) {
+      setFormError("Choose the current inventory location in the top bar before creating a bill.");
+      return;
+    }
     if (!selectedIssueItems.length || selectedIssueItems.some(({ variant, quantity: selectedQuantity }) =>
       selectedQuantity < 1 ||
       selectedQuantity > Number(variant.stock_by_location.find((balance) =>
@@ -614,6 +619,7 @@ export function SaasOperations({
     setFormError("");
     setNotice("");
     try {
+      if (!locationId) throw new Error("Choose the current inventory location in the top bar before creating a bill.");
       const items = selectedIssueItems.map(({ variant, quantity }) => ({
         variantId: Number(variant.variant_id),
         quantity,
@@ -863,29 +869,6 @@ export function SaasOperations({
           <p>{content.description}</p>
         </div>
         <div className="saas-catalog-actions">
-          {user.stores.length > 1 && (
-            <label>Store
-              <select value={storeId} onChange={(event) => {
-                setStoreId(event.target.value);
-                setSelectedStoreId(Number(event.target.value));
-                setData(null);
-                setLoading(true);
-                setLocationId("");
-                setVariantId("");
-                setSelectedForReceive({});
-                setSelectedForIssue({});
-                setStockSearch("");
-                setTransactionSearch("");
-                setSummarySearch("");
-                setSummaryStart("");
-                setSummaryEnd("");
-                setSelectedMovementId("");
-                setHistoryFilter("today");
-              }}>
-                {user.stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
-              </select>
-            </label>
-          )}
           <button className="button" onClick={() => void loadData()}>Refresh</button>
         </div>
       </header>
@@ -927,7 +910,7 @@ export function SaasOperations({
                     <button
                       type="button"
                       className="button danger"
-                      disabled={busy || selectedIssueItems.some((item) =>
+                      disabled={busy || !locationId || selectedIssueItems.some((item) =>
                         item.quantity < 1 ||
                         item.quantity > Number(item.variant.stock_by_location.find((balance) =>
                           String(balance.locationId) === locationId
@@ -1038,16 +1021,6 @@ export function SaasOperations({
                           onChange={(event) => setStockSearch(event.target.value)}
                         />
                       </label>
-                      <label className="saas-stock-location">
-                        Location
-                        <select required value={locationId} onChange={(event) => setLocationId(event.target.value)}>
-                          {data.locations.map((location) => (
-                            <option key={location.id} value={location.id}>
-                              {location.name}{location.city ? ` · ${location.city}` : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
                     </div>
 
                     <div className="saas-stock-item-list">
@@ -1117,7 +1090,7 @@ export function SaasOperations({
                         <button
                           type="button"
                           className="button danger"
-                          disabled={busy || !selectedIssueItems.length || selectedIssueItems.some((item) =>
+                          disabled={busy || !locationId || !selectedIssueItems.length || selectedIssueItems.some((item) =>
                             item.quantity < 1 ||
                             item.quantity > Number(item.variant.stock_by_location.find((balance) =>
                               String(balance.locationId) === locationId
@@ -1201,7 +1174,7 @@ export function SaasOperations({
                     <button
                       type="button"
                       className="button primary"
-                      disabled={busy || selectedReceiveItems.some((item) => item.quantity < 1)}
+                      disabled={busy || !locationId || selectedReceiveItems.some((item) => item.quantity < 1)}
                       onClick={() => void submitStockIn()}
                     >
                       {busy
@@ -1287,16 +1260,6 @@ export function SaasOperations({
                           onChange={(event) => setStockSearch(event.target.value)}
                         />
                       </label>
-                      <label className="saas-stock-location">
-                        Location
-                        <select required value={locationId} onChange={(event) => setLocationId(event.target.value)}>
-                          {data.locations.map((location) => (
-                            <option key={location.id} value={location.id}>
-                              {location.name}{location.city ? ` · ${location.city}` : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
                     </div>
                     <div className="saas-stock-item-list">
                       {filteredVariants.map((variant) => {
@@ -1362,7 +1325,7 @@ export function SaasOperations({
                       <button
                         type="button"
                         className="button primary"
-                        disabled={busy || !selectedReceiveItems.length || selectedReceiveItems.some((item) =>
+                        disabled={busy || !locationId || !selectedReceiveItems.length || selectedReceiveItems.some((item) =>
                           item.quantity < 1 || item.quantity > 1_000_000
                         )}
                         onClick={() => void submitStockIn()}
@@ -1527,15 +1490,6 @@ export function SaasOperations({
                       {adjustImageUploading && <small>Uploading image…</small>}
                       {adjustImageError && <small className="form-error" role="alert">{adjustImageError}</small>}
                     </div>
-                    <label>Location
-                      <select required value={locationId} onChange={(event) => setLocationId(event.target.value)}>
-                        {data.locations.map((location) => (
-                          <option key={location.id} value={location.id}>
-                            {location.name}{location.city ? ` · ${location.city}` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
                     <label>Quantity change
                       <input
                         required
@@ -1614,9 +1568,6 @@ export function SaasOperations({
                         {variant.product_name}{displayOptions(variant.options) ? ` · ${displayOptions(variant.options)}` : ""}{variant.sku ? ` · ${variant.sku}` : ""}
                       </option>
                     ))}
-                  </select></label>
-                  <label>Location<select required value={locationId} onChange={(event) => setLocationId(event.target.value)}>
-                    {data.locations.map((location) => <option key={location.id} value={location.id}>{location.name}{location.city ? ` · ${location.city}` : ""}</option>)}
                   </select></label>
                   <label>{section === "adjust" ? "Quantity change (+ or −)" : "Quantity"}<input required type="number" step="0.0001" min={section === "adjust" ? undefined : "0.0001"} value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder={section === "adjust" ? "e.g. -2 or 5" : "Enter quantity"} /></label>
                   <button className="button primary" disabled={busy || !variantId || !locationId}>{busy ? "Saving…" : "Save movement"}</button>

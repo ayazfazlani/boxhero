@@ -1,7 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
+import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
+
+type SalesOverview = {
+  store: { id: number; name: string; default_currency: string };
+  summary: {
+    orderCount: number;
+    totalSales: number;
+    unitsSold: number;
+    averageTicket: number;
+  };
+  topProducts: Array<{
+    productName: string;
+    unitsSold: number;
+    revenue: number;
+  }>;
+  dailyTotals: Array<{
+    date: string;
+    orderCount: number;
+    totalSales: number;
+  }>;
+};
 
 const categoryLabels: Record<string, string> = {
   general_retail: "General retail",
@@ -23,11 +45,80 @@ const categoryModules: Record<string, string[]> = {
   other: ["Configurable product catalog", "Inventory & locations", "Orders"],
 };
 
+function currencyLabel(amount: number, currency: string) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+  } catch {
+    return `${currency} ${Math.round(amount).toLocaleString()}`;
+  }
+}
+
+function dayLabel(value: string) {
+  return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 export function SaasDashboard({ user }: { user: SaasUser }) {
   const modules = categoryModules[user.organization.business_category] ?? categoryModules.other;
   const trialEnd = user.organization.trial_ends_at
     ? new Date(user.organization.trial_ends_at).toLocaleDateString()
     : null;
+  const { selectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const storeId = selectedStoreId || user.stores[0]?.id || 0;
+  const selectedStore = user.stores.find((store) => store.id === storeId);
+  const canViewSales = Boolean(
+    selectedStore?.permissions.includes("inventory.read") ||
+    user.organizationPermissions.includes("inventory.read")
+  );
+  const [sales, setSales] = useState<SalesOverview | null>(null);
+  const [salesLoading, setSalesLoading] = useState(false);
+  const [salesError, setSalesError] = useState("");
+
+  useEffect(() => {
+    if (!storeId || !canViewSales) {
+      setSales(null);
+      setSalesLoading(false);
+      setSalesError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    setSalesLoading(true);
+    setSalesError("");
+    setSales(null);
+    void fetch(`/api/saas/reports?storeId=${storeId}&period=month`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load sales overview.");
+        setSales(result as SalesOverview);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setSales(null);
+        setSalesError(error instanceof Error ? error.message : "Could not load sales overview.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSalesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [canViewSales, storeId]);
+
+  const salesDays = (sales?.dailyTotals ?? []).slice(0, 30).reverse();
+  const maxDailySales = Math.max(1, ...salesDays.map((day) => day.totalSales));
+  const chartPoints = salesDays.map((day, index) => ({
+    ...day,
+    x: salesDays.length < 2 ? 350 : 20 + (index * 660) / (salesDays.length - 1),
+    y: 126 - (day.totalSales / maxDailySales) * 102,
+  }));
+  const chartLine = chartPoints.map((point) => `${point.x},${point.y}`).join(" ");
+  const chartArea = chartPoints.length
+    ? `M ${chartPoints[0].x},140 L ${chartPoints.map((point) => `${point.x},${point.y}`).join(" L ")} L ${chartPoints.at(-1)?.x},140 Z`
+    : "";
+  const topProducts = [...(sales?.topProducts ?? [])].sort((left, right) => right.revenue - left.revenue);
+  const maxProductRevenue = Math.max(1, ...topProducts.map((product) => product.revenue));
 
   return (
     <div className="saas-shell">
@@ -38,6 +129,57 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
           <p>{categoryLabels[user.organization.business_category] ?? "Business"} · {user.organization.default_currency}</p>
         </div>
       </header>
+      {salesLoading && <div className="saas-dashboard-loading" role="status">Loading sales overview…</div>}
+      {salesError && <p className="notice error" role="alert">{salesError}</p>}
+      {sales && (
+        <section className="saas-dashboard-overview" aria-label="Sales overview for the last 30 days">
+          <div className="saas-dashboard-metrics">
+            <article className="saas-card"><span>Total sales</span><strong>{currencyLabel(sales.summary.totalSales, sales.store.default_currency)}</strong><small>Last 30 days</small></article>
+            <article className="saas-card"><span>Orders</span><strong>{sales.summary.orderCount.toLocaleString()}</strong><small>Last 30 days</small></article>
+            <article className="saas-card"><span>Units sold</span><strong>{sales.summary.unitsSold.toLocaleString()}</strong><small>Last 30 days</small></article>
+            <article className="saas-card"><span>Average order</span><strong>{currencyLabel(sales.summary.averageTicket, sales.store.default_currency)}</strong><small>Per completed sale</small></article>
+          </div>
+          <div className="saas-dashboard-charts">
+            <article className="saas-card saas-dashboard-chart-card">
+              <div className="saas-dashboard-chart-heading"><div><span className="muted">SALES TREND</span><h2>Daily sales</h2></div><small>Last 30 days</small></div>
+              {chartPoints.length ? (
+                <>
+                  <div className="saas-dashboard-chart" role="img" aria-label={`Daily sales trend across ${chartPoints.length} days`}>
+                    <svg viewBox="0 0 700 150" preserveAspectRatio="none" aria-hidden="true">
+                      <defs><linearGradient id="saas-sales-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#2d9a62" stopOpacity=".2" /><stop offset="100%" stopColor="#2d9a62" stopOpacity="0" /></linearGradient></defs>
+                      {[24, 75, 126].map((y) => <line key={y} x1="20" x2="680" y1={y} y2={y} className="saas-dashboard-chart-gridline" />)}
+                      <path d={chartArea} fill="url(#saas-sales-fill)" />
+                      <polyline points={chartLine} className="saas-dashboard-chart-line" />
+                      {chartPoints.map((point) => <circle key={point.date} cx={point.x} cy={point.y} r="3" className="saas-dashboard-chart-dot" />)}
+                    </svg>
+                  </div>
+                  <div className="saas-dashboard-chart-dates">
+                    <span>{dayLabel(chartPoints[0].date)}</span>
+                    <span>{dayLabel(chartPoints.at(-1)!.date)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="saas-dashboard-chart-empty">Sales activity will appear here when orders are completed.</div>
+              )}
+            </article>
+            <article className="saas-card saas-dashboard-chart-card">
+              <div className="saas-dashboard-chart-heading"><div><span className="muted">TOP PRODUCTS</span><h2>Best sellers</h2></div><small>By revenue</small></div>
+              {topProducts.length ? (
+                <ol className="saas-dashboard-products">
+                  {topProducts.map((product) => (
+                    <li key={product.productName}>
+                      <div><span title={product.productName}>{product.productName}</span><strong>{currencyLabel(product.revenue, sales.store.default_currency)}</strong></div>
+                      <div className="saas-dashboard-product-track"><span style={{ width: `${Math.max(3, (product.revenue / maxProductRevenue) * 100)}%` }} /></div>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <div className="saas-dashboard-chart-empty">Top products will appear after your first completed sale.</div>
+              )}
+            </article>
+          </div>
+        </section>
+      )}
       <section className="saas-grid">
         <article className="saas-card">
           <span className="muted">YOUR STORES</span>

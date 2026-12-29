@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SaasUser } from "@/lib/saas-auth";
+
+type StoreLocation = { id: string; name: string; city: string | null; is_default: boolean };
 
 type StoreSelection = {
   selectedStoreId: number;
   setSelectedStoreId: (storeId: number) => void;
+  selectedLocationId: string;
+  setSelectedLocationId: (locationId: string) => void;
 };
 
 const StoreSelectionContext = createContext<StoreSelection | null>(null);
@@ -16,6 +20,8 @@ export function useSaasStoreSelection(fallbackStoreId: number) {
   return useContext(StoreSelectionContext) ?? {
     selectedStoreId: fallbackStoreId,
     setSelectedStoreId: () => { },
+    selectedLocationId: "",
+    setSelectedLocationId: () => { },
   };
 }
 
@@ -59,6 +65,11 @@ export function SaasWorkspaceShell({
   const [verificationError, setVerificationError] = useState("");
   const [resendingVerification, setResendingVerification] = useState(false);
   const [switchingAccount, setSwitchingAccount] = useState(false);
+  const [locations, setLocations] = useState<StoreLocation[]>([]);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [selectedLocationId, setSelectedLocationIdState] = useState("");
+  const locationsRequestRef = useRef(0);
   const [selectedStoreId, setSelectedStoreIdState] = useState(() => {
     if (typeof window !== "undefined") {
       const savedStoreId = Number(window.localStorage.getItem("saas-selected-store"));
@@ -78,11 +89,74 @@ export function SaasWorkspaceShell({
 
   function setSelectedStoreId(storeId: number) {
     if (!user.stores.some((store) => store.id === storeId)) return;
+    locationsRequestRef.current += 1;
     setSelectedStoreIdState(storeId);
+    setLocations([]);
+    setSelectedLocationIdState("");
     window.localStorage.setItem("saas-selected-store", String(storeId));
   }
 
   const selectedStore = user.stores.find((store) => store.id === selectedStoreId) ?? user.stores[0];
+  const canReadLocations = Boolean(selectedStore && [
+    "inventory.read",
+    "catalog.read",
+    "inventory.manage",
+    "stores.manage",
+  ].some((permission) =>
+    user.organizationPermissions.includes(permission) || selectedStore.permissions.includes(permission)
+  ));
+
+  useEffect(() => {
+    const requestId = ++locationsRequestRef.current;
+    if (!selectedStore || !canReadLocations) {
+      setLocations([]);
+      setSelectedLocationIdState("");
+      setLocationLoading(false);
+      setLocationError("");
+      return;
+    }
+
+    setLocationLoading(true);
+    setLocationError("");
+    void fetch(`/api/saas/locations?storeId=${selectedStore.id}`, { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load store locations.");
+        if (!Array.isArray(result.locations)) throw new Error("The locations response was invalid.");
+        const nextLocations = result.locations as StoreLocation[];
+        if (requestId !== locationsRequestRef.current) return;
+        const savedLocationId = window.localStorage.getItem(`saas-selected-location-${selectedStore.id}`);
+        const selectedLocation = nextLocations.find((location) => location.id === savedLocationId)
+          ?? nextLocations.find((location) => location.is_default)
+          ?? nextLocations[0];
+        setLocations(nextLocations);
+        setSelectedLocationIdState(selectedLocation?.id ?? "");
+        if (selectedLocation) {
+          window.localStorage.setItem(`saas-selected-location-${selectedStore.id}`, selectedLocation.id);
+        }
+      })
+      .catch((error: unknown) => {
+        if (requestId !== locationsRequestRef.current) return;
+        setLocations([]);
+        setSelectedLocationIdState("");
+        setLocationError(error instanceof Error ? error.message : "Could not load store locations.");
+      })
+      .finally(() => {
+        if (requestId === locationsRequestRef.current) setLocationLoading(false);
+      });
+
+    return () => {
+      if (requestId === locationsRequestRef.current) locationsRequestRef.current += 1;
+    };
+  }, [canReadLocations, selectedStore]);
+
+  function setSelectedLocationId(locationId: string) {
+    const location = locations.find((candidate) => candidate.id === locationId);
+    if (!location || !selectedStore) return;
+    setSelectedLocationIdState(location.id);
+    window.localStorage.setItem(`saas-selected-location-${selectedStore.id}`, location.id);
+  }
+
   const canAccessAdmin = [
     "team.manage",
     "billing.manage",
@@ -153,7 +227,12 @@ export function SaasWorkspaceShell({
   }
 
   return (
-    <StoreSelectionContext.Provider value={{ selectedStoreId: selectedStore?.id ?? 0, setSelectedStoreId }}>
+    <StoreSelectionContext.Provider value={{
+      selectedStoreId: selectedStore?.id ?? 0,
+      setSelectedStoreId,
+      selectedLocationId,
+      setSelectedLocationId,
+    }}>
       <div className={`saas-app-shell${menuOpen ? " menu-open" : ""}`}>
         <button
           className="saas-mobile-menu"
@@ -219,20 +298,39 @@ export function SaasWorkspaceShell({
         </aside>
         <main className="saas-app-content">
           <header className="saas-topbar">
-            <div>
+            <div className="saas-topbar-context">
               <span>Inventory management</span>
-              {user.stores.length > 1 ? (
-                <select
-                  className="saas-store-switcher"
-                  aria-label="Switch store"
-                  value={selectedStore?.id ?? ""}
-                  onChange={(event) => setSelectedStoreId(Number(event.target.value))}
-                >
-                  {user.stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
-                </select>
-              ) : (
-                <strong>{selectedStore?.name ?? user.organization.name}</strong>
-              )}
+              <div className="saas-topbar-selectors">
+                {user.stores.length > 1 ? (
+                  <select
+                    className="saas-store-switcher"
+                    aria-label="Switch store"
+                    value={selectedStore?.id ?? ""}
+                    onChange={(event) => setSelectedStoreId(Number(event.target.value))}
+                  >
+                    {user.stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
+                  </select>
+                ) : (
+                  <strong>{selectedStore?.name ?? user.organization.name}</strong>
+                )}
+                {locationLoading ? (
+                  <span className="saas-topbar-location-state" role="status">Loading location…</span>
+                ) : locations.length > 1 ? (
+                  <select
+                    className="saas-location-switcher"
+                    aria-label="Switch location"
+                    value={selectedLocationId}
+                    onChange={(event) => setSelectedLocationId(event.target.value)}
+                  >
+                    {locations.map((location) => (
+                      <option key={location.id} value={location.id}>{location.name}{location.city ? ` · ${location.city}` : ""}</option>
+                    ))}
+                  </select>
+                ) : locations[0] ? (
+                  <span className="saas-current-location">{locations[0].name}</span>
+                ) : null}
+                {locationError && <span className="saas-topbar-location-error" role="alert">{locationError}</span>}
+              </div>
             </div>
             <div className="saas-topbar-user">
               {user.organizations.length > 1 && (

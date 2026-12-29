@@ -103,7 +103,7 @@ function freshVariant(locationId = ""): VariantForm {
 }
 
 export function SaasCatalog({ user }: { user: SaasUser }) {
-  const { selectedStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const { selectedStoreId, selectedLocationId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
   const [storeId, setStoreId] = useState(String(selectedStoreId || user.stores[0]?.id || ""));
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,7 +138,6 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
   });
   const [receiving, setReceiving] = useState<string | null>(null);
   const [receiveQuantity, setReceiveQuantity] = useState("");
-  const [receiveLocationId, setReceiveLocationId] = useState("");
   const [receiveError, setReceiveError] = useState("");
   const [receiveBusy, setReceiveBusy] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
@@ -168,9 +167,8 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     () => user.stores.find((store) => store.id.toString() === storeId),
     [storeId, user.stores]
   );
-  const defaultLocation = catalog?.locations.find((location) => location.is_default)
-    ?? catalog?.locations[0]
-    ?? null;
+  const selectedLocation = catalog?.locations.find((location) => String(location.id) === selectedLocationId);
+  const defaultLocation = selectedLocation ?? null;
 
   const loadCatalog = useCallback(async () => {
     if (!storeId) {
@@ -492,7 +490,11 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
         quantity: Number(variant.quantity),
         locationId: Number(defaultLocation?.id),
       }));
-      if (!defaultLocation) throw new Error("Add an inventory location to this store before adding products.");
+      if (!defaultLocation) {
+        throw new Error(catalog?.locations.length
+          ? "Choose the current inventory location in the top bar before adding products."
+          : "Add an inventory location to this store before adding products.");
+      }
       const response = await fetch("/api/saas/catalog", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -513,7 +515,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
       setBrand("");
       setProductCategory("");
       setImageUrls([]);
-      setVariants([freshVariant(catalog?.locations[0]?.id.toString() ?? "")]);
+      setVariants([freshVariant(defaultLocation?.id.toString() ?? "")]);
       setCategoryData({ prescriptionRequired: false });
       setFormOpen(false);
       setNotice("Product and opening stock saved.");
@@ -575,15 +577,16 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     setReceiveError("");
     try {
       const quantity = Number(receiveQuantity);
-      if (!receiveLocationId || !Number.isInteger(quantity) || quantity < 1) {
-        throw new Error("Choose a location and enter a positive whole-number quantity.");
+      if (!selectedLocationId || !catalog?.locations.some((location) => String(location.id) === selectedLocationId) ||
+          !Number.isInteger(quantity) || quantity < 1) {
+        throw new Error("Choose a current location in the top bar and enter a positive whole-number quantity.");
       }
       const response = await fetch("/api/saas/inventory/receive", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           storeId: Number(storeId),
-          locationId: Number(receiveLocationId),
+          locationId: Number(selectedLocationId),
           variantId: Number(variant.variant_id),
           quantity,
         }),
@@ -626,7 +629,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
               setProductCategory("");
               setImageUrls([]);
               setFormOpen(true);
-              setVariants([freshVariant(catalog?.locations[0]?.id.toString() ?? "")]);
+              setVariants([freshVariant(defaultLocation?.id.toString() ?? "")]);
             }}>Add product</button>
           )}
         </div>
@@ -774,17 +777,12 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                             <button className="button" onClick={() => {
                               setReceiving(variant.variant_id);
                               setReceiveQuantity("");
-                              setReceiveLocationId(variant.stock_by_location[0]?.locationId.toString()
-                                ?? catalog.locations[0]?.id.toString()
-                                ?? "");
                               setReceiveError("");
                             }}>Receive stock</button>
                           )}
                           {receiving === variant.variant_id && (
                             <div className="saas-receive-form">
-                              <label>Location<select required value={receiveLocationId} onChange={(event) => setReceiveLocationId(event.target.value)}>
-                                {catalog.locations.map((location) => <option key={location.id} value={location.id}>{location.name}{location.city ? ` · ${location.city}` : ""}</option>)}
-                              </select></label>
+                              <span className="saas-receive-location">Receiving at {selectedLocation?.name ?? "the current location from the top bar"}</span>
                               <label>Quantity<input autoFocus min="1" step="1" type="number" value={receiveQuantity} onChange={(event) => setReceiveQuantity(event.target.value)} /></label>
                               <button className="button primary" disabled={receiveBusy} onClick={() => void receiveStock(variant)}>{receiveBusy ? "Saving…" : "Save receipt"}</button>
                               <button className="button" disabled={receiveBusy} onClick={() => setReceiving(null)}>Cancel</button>
@@ -852,7 +850,13 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
                     {!editingProductId && <label>Starting quantity<input required min="0" max="1000000" step="1" type="number" value={variant.quantity} onChange={(event) => updateVariant(index, "quantity", event.target.value)} /></label>}
                   </div>
                   {!editingProductId && defaultLocation && <p className="saas-auto-location">Stock location: <strong>{defaultLocation.name}{defaultLocation.city ? ` · ${defaultLocation.city}` : ""}</strong> (default for {selectedStore?.name ?? catalog.store.name})</p>}
-                  {!editingProductId && !defaultLocation && <p className="form-error">Add an inventory location to this store before adding products.</p>}
+                  {!editingProductId && !defaultLocation && (
+                    <p className="form-error">
+                      {catalog?.locations.length
+                        ? "Choose the current inventory location in the top bar before adding products."
+                        : "Add an inventory location to this store before adding products."}
+                    </p>
+                  )}
                   {!editingProductId && catalog.barcodeScanningEnabled && (
                     <div className="saas-optional-field">
                       <label>Barcode<input maxLength={128} autoComplete="off" value={variant.barcode} onChange={(event) => updateVariant(index, "barcode", event.target.value)} /></label>
