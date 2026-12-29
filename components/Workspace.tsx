@@ -9,15 +9,17 @@ const hasRole = (user: AppUser, role: string) => user.roles.includes("super admi
 const can = (user: AppUser, permission: string) => hasRole(user, "super admin") || user.permissions.includes(permission);
 
 const links = [
-  { href: "/items", title: "Item List", icon: "▦", permission: "view items" },
+  { href: "/items", title: "Items", icon: "▦", permission: "view items" },
   { href: "/stock-in", title: "Stock In", icon: "↗", permission: "view stock" },
   { href: "/stock-out", title: "Stock Out", icon: "↙", permission: "view stock" },
   { href: "/adjust", title: "Adjust", icon: "±", permission: "edit items" },
   { href: "/transactions", title: "Transactions", icon: "⇄", permission: "view stock" },
   { href: "/analytics", title: "Analytics", icon: "▥", permission: "view analytics" },
   { href: "/summary", title: "Summary", icon: "▤", permission: "view analytics" },
-  { href: "/dashboard", title: "Dashboard", icon: "⌂", permission: "view analytics" },
+  { href: "/dashboard", title: "Home", icon: "⌂", permission: "view analytics" },
 ];
+
+const mobileNavigationHrefs = ["/dashboard", "/items", "/stock-in", "/analytics"];
 
 export function Workspace({ user, children }: { user: AppUser; children: ReactNode }) {
   const pathname = usePathname();
@@ -29,6 +31,9 @@ export function Workspace({ user, children }: { user: AppUser; children: ReactNo
   const [switchingTeam, setSwitchingTeam] = useState(false);
   const isSuperAdmin = hasRole(user, "super admin");
   const switchableTeams = isSuperAdmin ? teams : teams.filter((team) => user.team_ids.includes(team.id));
+  const visibleLinks = links.filter((link) => can(user, link.permission));
+  const mobileLinks = visibleLinks.filter((link) => mobileNavigationHrefs.includes(link.href));
+  const isMobileQuickLink = mobileLinks.some((link) => pathname === link.href || pathname.startsWith(`${link.href}/`));
 
   useEffect(() => {
     setSelectedTeamId(user.current_team_id?.toString() ?? "");
@@ -78,8 +83,9 @@ export function Workspace({ user, children }: { user: AppUser; children: ReactNo
 
   return (
     <div className={`app-shell ${menuOpen ? "menu-open" : ""}`}>
-      <button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation">☰</button>
-      <aside className="sidebar">
+      <button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation" aria-expanded={menuOpen} aria-controls="workspace-sidebar">☰</button>
+      <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />
+      <aside className="sidebar" id="workspace-sidebar">
         <Link className="brand" href="/dashboard">
           <img
             src="/icons/android/android-launchericon-192-192.png"
@@ -99,8 +105,8 @@ export function Workspace({ user, children }: { user: AppUser; children: ReactNo
           {teamError && <small role="alert">{teamError}</small>}
         </label>}
         <nav className="nav-list" aria-label="Main navigation">
-          {links.filter((link) => can(user, link.permission)).map((link) => (
-            <Link key={link.href} href={link.href} onClick={() => setMenuOpen(false)} className={`nav-item ${pathname === link.href ? "active" : ""}`}>
+          {visibleLinks.map((link) => (
+            <Link key={link.href} href={link.href} onClick={() => setMenuOpen(false)} className={`nav-item ${pathname === link.href ? "active" : ""}`} aria-current={pathname === link.href ? "page" : undefined}>
               <span className="nav-icon">{link.icon}</span>{link.title}
             </Link>
           ))}
@@ -137,6 +143,21 @@ export function Workspace({ user, children }: { user: AppUser; children: ReactNo
         </header>
         <div className="page-content">{children}</div>
       </main>
+      <nav className="mobile-bottom-nav" aria-label="Quick navigation">
+        {mobileLinks.map((link) => {
+          const active = pathname === link.href;
+          return (
+            <Link key={link.href} href={link.href} className={`mobile-bottom-nav-item${active ? " active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+              <span className="mobile-bottom-nav-icon" aria-hidden="true">{link.icon}</span>
+              <span>{link.title}</span>
+            </Link>
+          );
+        })}
+        <button className={`mobile-bottom-nav-item${menuOpen || !isMobileQuickLink ? " active" : ""}`} type="button" aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={() => setMenuOpen((open) => !open)}>
+          <span className="mobile-bottom-nav-icon" aria-hidden="true">•••</span>
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 }

@@ -41,6 +41,8 @@ const links: Array<{
     { href: "/app/admin", title: "Admin", icon: "⚙", permission: null, adminOnly: true },
   ];
 
+const mobileNavigationHrefs = ["/app", "/app/catalog", "/app/stock-in", "/app/transactions"];
+
 export function SaasWorkspaceShell({
   user,
   children,
@@ -86,6 +88,13 @@ export function SaasWorkspaceShell({
     "billing.manage",
     "stores.manage",
   ].some((permission) => user.organizationPermissions.includes(permission));
+  const visibleLinks = links.filter((link) => link.adminOnly
+    ? canAccessAdmin
+    : !link.permission || (link.organizationPermission
+      ? user.organizationPermissions.includes(link.permission)
+      : user.permissions.includes(link.permission)));
+  const mobileLinks = visibleLinks.filter((link) => mobileNavigationHrefs.includes(link.href));
+  const isMobileQuickLink = mobileLinks.some((link) => pathname === link.href || pathname.startsWith(`${link.href}/`));
 
   async function resendVerification() {
     setResendingVerification(true);
@@ -151,6 +160,7 @@ export function SaasWorkspaceShell({
           onClick={() => setMenuOpen((open) => !open)}
           aria-label="Toggle navigation"
           aria-expanded={menuOpen}
+          aria-controls="saas-workspace-sidebar"
         >
           ☰
         </button>
@@ -159,7 +169,7 @@ export function SaasWorkspaceShell({
           aria-label="Close navigation"
           onClick={() => setMenuOpen(false)}
         />
-        <aside className="saas-sidebar">
+        <aside className="saas-sidebar" id="saas-workspace-sidebar">
           <Link className="saas-brand" href="/app" onClick={() => setMenuOpen(false)}>
             {user.organization.brand_logo_url ? (
               <img src={user.organization.brand_logo_url} alt="" width={38} height={38} />
@@ -172,28 +182,22 @@ export function SaasWorkspaceShell({
           </Link>
           <div className="saas-nav-caption">WORKSPACE</div>
           <nav className="saas-nav-list" aria-label="Business workspace">
-            {links
-              .filter((link) => link.adminOnly
-                ? canAccessAdmin
-                : !link.permission || (link.organizationPermission
-                  ? user.organizationPermissions.includes(link.permission)
-                  : user.permissions.includes(link.permission)))
-              .map((link) => {
-                const active = pathname === link.href ||
-                  (link.href === "/app/admin" && pathname.startsWith("/app/admin/"));
-                return (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    onClick={() => setMenuOpen(false)}
-                    className={`saas-nav-item${active ? " active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    <span className="saas-nav-icon" aria-hidden="true">{link.icon}</span>
-                    {link.title}
-                  </Link>
-                );
-              })}
+            {visibleLinks.map((link) => {
+              const active = pathname === link.href ||
+                (link.href === "/app/admin" && pathname.startsWith("/app/admin/"));
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMenuOpen(false)}
+                  className={`saas-nav-item${active ? " active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <span className="saas-nav-icon" aria-hidden="true">{link.icon}</span>
+                  {link.title}
+                </Link>
+              );
+            })}
             {user.isPlatformAdmin && (
               <Link
                 href="/platform-admin"
@@ -268,6 +272,21 @@ export function SaasWorkspaceShell({
           {accountError && <p className="saas-sidebar-error saas-account-switch-error" role="alert">{accountError}</p>}
           <div className="saas-page-content">{children}</div>
         </main>
+        <nav className="mobile-bottom-nav saas-mobile-bottom-nav" aria-label="Quick navigation">
+          {mobileLinks.map((link) => {
+            const active = pathname === link.href;
+            return (
+              <Link key={link.href} href={link.href} className={`mobile-bottom-nav-item${active ? " active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+                <span className="mobile-bottom-nav-icon" aria-hidden="true">{link.icon}</span>
+                <span>{link.title}</span>
+              </Link>
+            );
+          })}
+          <button className={`mobile-bottom-nav-item${menuOpen || !isMobileQuickLink ? " active" : ""}`} type="button" aria-expanded={menuOpen} aria-controls="saas-workspace-sidebar" onClick={() => setMenuOpen((open) => !open)}>
+            <span className="mobile-bottom-nav-icon" aria-hidden="true">•••</span>
+            <span>More</span>
+          </button>
+        </nav>
       </div>
     </StoreSelectionContext.Provider>
   );
