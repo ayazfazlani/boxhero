@@ -70,6 +70,20 @@ function passwordResetUrl(token: string): string {
   return url.toString();
 }
 
+function emailChangeUrl(token: string): string {
+  const configuredUrl = process.env.APP_URL;
+  if (!configuredUrl && process.env.NODE_ENV === "production") {
+    throw new Error("APP_URL must be configured to send SaaS account emails.");
+  }
+  const url = new URL(configuredUrl || "http://localhost:3000");
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("APP_URL must use HTTP or HTTPS.");
+  }
+  url.pathname = "/confirm-email-change";
+  url.search = new URLSearchParams({ token }).toString();
+  return url.toString();
+}
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -174,5 +188,31 @@ export async function sendSaasPasswordResetEmail(
     "Reset your POS for Shops password",
     `Reset your password using this secure link: ${link}\n\nThis link expires in one hour and can only be used once.`,
     `<p>We received a request to reset your POS for Shops password.</p><p><a href="${link}">Choose a new password</a></p><p>This link expires in one hour and can only be used once. If you did not request this, you can ignore this email.</p>`
+  );
+}
+
+export async function sendSaasEmailChangeVerificationEmail(
+  email: string,
+  token: string
+) {
+  const link = emailChangeUrl(token);
+  await sendSaasEmail(
+    email,
+    "Confirm your POS for Shops email change",
+    `Confirm this new email address for your owner account: ${link}\n\nThis single-use link expires in 30 minutes. If you did not request this change, you can ignore this message.`,
+    `<p>Confirm this new email address for your owner account.</p><p><a href="${link}">Confirm email change</a></p><p>This single-use link expires in 30 minutes. If you did not request this change, you can ignore this message.</p>`
+  );
+}
+
+export async function sendSaasEmailChangeNotification(
+  email: string,
+  newEmail: string
+) {
+  const safeNewEmail = escapeHtml(newEmail);
+  await sendSaasEmail(
+    email,
+    "Your POS for Shops owner email changed",
+    `The sign-in email for your POS for Shops owner account was changed to ${newEmail}. If you did not make this change, reset your password and contact support.`,
+    `<p>The sign-in email for your POS for Shops owner account was changed to <strong>${safeNewEmail}</strong>.</p><p>If you did not make this change, reset your password and contact support.</p>`
   );
 }

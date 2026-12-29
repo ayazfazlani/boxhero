@@ -76,7 +76,13 @@ type StoreProductItem = {
   total_stock: number;
 };
 type ManagementData = {
-  organization: { name: string; business_category: string; default_currency: string; timezone: string; brand_logo_url: string | null };
+  organization: {
+    name: string;
+    business_category: string;
+    brand_logo_url: string | null;
+    owner_email: string | null;
+    owner_email_verified: boolean;
+  };
   stores: Store[];
   members: Member[];
   roles: Role[];
@@ -125,6 +131,8 @@ export function SaasManagement({
   storeSection?: StoreManagementSection;
 }) {
   const { selectedStoreId: globalStoreId, setSelectedStoreId } = useSaasStoreSelection(user.stores[0]?.id ?? 0);
+  const initialStoreCurrency = user.stores.find((store) => store.id === globalStoreId)?.default_currency
+    ?? user.organization.default_currency;
   const [data, setData] = useState<ManagementData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -132,7 +140,7 @@ export function SaasManagement({
   const [busy, setBusy] = useState(false);
   const [selectedStoreId, setSelectedStoreIdLocal] = useState(String(globalStoreId || user.stores[0]?.id || ""));
   const [storeForm, setStoreForm] = useState({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency, status: "active" });
-  const [createStoreForm, setCreateStoreForm] = useState({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency });
+  const [createStoreForm, setCreateStoreForm] = useState({ name: "", category: user.organization.business_category, categoryName: "", currency: initialStoreCurrency });
   const [firstLocation, setFirstLocation] = useState(blankLocation());
   const [locationForm, setLocationForm] = useState(blankLocation());
   const [newLocationForm, setNewLocationForm] = useState(() => ({ ...blankLocation(), name: "" }));
@@ -151,10 +159,10 @@ export function SaasManagement({
   const [organizationForm, setOrganizationForm] = useState({
     name: user.organization.name,
     category: user.organization.business_category,
-    currency: user.organization.default_currency,
-    timezone: "UTC",
     brandLogoUrl: user.organization.brand_logo_url ?? "",
   });
+  const [ownerEmailDraft, setOwnerEmailDraft] = useState("");
+  const [ownerPassword, setOwnerPassword] = useState("");
   const [storefrontForm, setStorefrontForm] = useState({
     slug: "", published: false, locationIds: [] as string[],
     name: "", description: "", seoTitle: "", seoDescription: "", logoUrl: "", bannerUrl: "",
@@ -382,8 +390,6 @@ export function SaasManagement({
       setOrganizationForm({
         name: management.organization.name,
         category: management.organization.business_category,
-        currency: management.organization.default_currency,
-        timezone: management.organization.timezone,
         brandLogoUrl: management.organization.brand_logo_url ?? "",
       });
       if (!selectedStoreId && management.stores[0]) setSelectedStoreIdLocal(String(management.stores[0].id));
@@ -488,6 +494,29 @@ export function SaasManagement({
       await loadData();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not save these settings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestOwnerEmailChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/saas/auth/email-change/request", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: ownerEmailDraft, password: ownerPassword }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not request an email change.");
+      setOwnerEmailDraft("");
+      setOwnerPassword("");
+      setNotice(result.message || "Check the new email address for a verification link.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not request an email change.");
     } finally {
       setBusy(false);
     }
@@ -603,7 +632,7 @@ export function SaasManagement({
     ? storePageInfo
     : {
       team: ["Team & permissions", "Add verified accounts, assign store roles, and configure permissions."],
-      settings: ["Business settings", "Update organization-wide business preferences."],
+      settings: ["Business settings", "Manage business identity and owner access. Currency and time zone are set per store/location."],
     }[mode];
 
   return (
@@ -676,7 +705,7 @@ export function SaasManagement({
                       <label>Inventory category<select value={storeForm.category} onChange={(event) => setStoreForm({ ...storeForm, category: event.target.value })}>
                         {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                       </select></label>
-                      <label>Default currency<select required value={storeForm.currency} onChange={(event) => setStoreForm({ ...storeForm, currency: event.target.value })}>
+                      <label>Store currency<select required value={storeForm.currency} onChange={(event) => setStoreForm({ ...storeForm, currency: event.target.value })}>
                         {!saasCurrencies.some(([code]) => code === storeForm.currency) && <option value={storeForm.currency}>{storeForm.currency}</option>}
                         {saasCurrencies.map(([code, currencyName]) => <option key={code} value={code}>{code} · {currencyName}</option>)}
                       </select></label>
@@ -1056,7 +1085,7 @@ export function SaasManagement({
                         const result = await response.json();
                         if (!response.ok) throw new Error(result.error || "Could not create store.");
                         setNotice(result.message);
-                        setCreateStoreForm({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency });
+                        setCreateStoreForm({ name: "", category: user.organization.business_category, categoryName: "", currency: initialStoreCurrency });
                         setFirstLocation(blankLocation());
                         window.localStorage.setItem("saas-selected-store", String(result.storeId));
                         window.location.assign("/app/stores");
@@ -1073,7 +1102,7 @@ export function SaasManagement({
                     }} placeholder="Choose or type a category" /></label>
                     <datalist id="create-store-category-choices">{data.categoryChoices.map((choice, i) => <option key={`${choice.name}-${i}`} value={choice.name} />)}</datalist>
                     <label>Inventory category<select value={createStoreForm.category} onChange={(event) => setCreateStoreForm({ ...createStoreForm, category: event.target.value })}>{categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-                    <label>Currency<select required value={createStoreForm.currency} onChange={(event) => setCreateStoreForm({ ...createStoreForm, currency: event.target.value })}>
+                    <label>Store currency<select required value={createStoreForm.currency} onChange={(event) => setCreateStoreForm({ ...createStoreForm, currency: event.target.value })}>
                       {!saasCurrencies.some(([code]) => code === createStoreForm.currency) && <option value={createStoreForm.currency}>{createStoreForm.currency}</option>}
                       {saasCurrencies.map(([code, currencyName]) => <option key={code} value={code}>{code} · {currencyName}</option>)}
                     </select></label>
@@ -1320,21 +1349,40 @@ export function SaasManagement({
               {canManageOrganization ? (
                 <>
                   <div className="saas-section-heading"><div><span className="muted">ORGANIZATION</span><h2>Business profile</h2></div></div>
+                  <p className="saas-settings-note">Set business identity here. Manage store currency in Store details and each time zone under that store’s Locations.</p>
                   <form className="saas-admin-form saas-settings-form" onSubmit={(event) => void submitAction(event, {
                     action: "settings.update", ...organizationForm,
                   })}>
                     <label>Business name<input required maxLength={120} value={organizationForm.name} onChange={(event) => setOrganizationForm({ ...organizationForm, name: event.target.value })} /></label>
                     <label>Brand logo URL<input type="url" maxLength={1000} value={organizationForm.brandLogoUrl} onChange={(event) => setOrganizationForm({ ...organizationForm, brandLogoUrl: event.target.value })} placeholder="https://example.com/logo.png" /><small className="muted">Shown in your workspace sidebar. Leave blank to use your business initial.</small></label>
-                    <label>Business category<select value={organizationForm.category} onChange={(event) => setOrganizationForm({ ...organizationForm, category: event.target.value })}>
+                    <label>Default category for new stores<select value={organizationForm.category} onChange={(event) => setOrganizationForm({ ...organizationForm, category: event.target.value })}>
                       {categories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                    </select></label>
-                    <label>Default currency<select required value={organizationForm.currency} onChange={(event) => setOrganizationForm({ ...organizationForm, currency: event.target.value })}>
-                      {!saasCurrencies.some(([code]) => code === organizationForm.currency) && <option value={organizationForm.currency}>{organizationForm.currency}</option>}
-                      {saasCurrencies.map(([code, currencyName]) => <option key={code} value={code}>{code} · {currencyName}</option>)}
-                    </select></label>
-                    <label>Time zone<input required value={organizationForm.timezone} onChange={(event) => setOrganizationForm({ ...organizationForm, timezone: event.target.value })} /></label>
+                    </select><small className="muted">Each store’s category and currency are managed under Store details.</small></label>
                     <button className="button primary" disabled={busy}>Save business settings</button>
                   </form>
+                  <section className="saas-owner-email-section">
+                    <div className="saas-section-heading">
+                      <div><span className="muted">OWNER ACCOUNT</span><h2>Sign-in email</h2></div>
+                    </div>
+                    <p className="saas-owner-email-help">This email is used to sign in and recover the owner account. A change only takes effect after the new address is verified.</p>
+                    <div className="saas-owner-email-current">
+                      <div><small>Current owner email</small><strong>{data.organization.owner_email ?? "Visible to the owner and team administrators only"}</strong></div>
+                      <span className={`saas-owner-email-status${data.organization.owner_email && data.organization.owner_email_verified ? " verified" : ""}`}>
+                        {!data.organization.owner_email
+                          ? "Private"
+                          : data.organization.owner_email_verified ? "Verified" : "Not verified"}
+                      </span>
+                    </div>
+                    {String(user.id) === String(data.ownerUserId) ? (
+                      <form className="saas-owner-email-form" onSubmit={(event) => void requestOwnerEmailChange(event)}>
+                        <label>New email address<input required type="email" maxLength={254} autoComplete="email" value={ownerEmailDraft} onChange={(event) => setOwnerEmailDraft(event.target.value)} /></label>
+                        <label>Current password<input required type="password" maxLength={128} autoComplete="current-password" value={ownerPassword} onChange={(event) => setOwnerPassword(event.target.value)} /></label>
+                        <button className="button" disabled={busy || !ownerEmailDraft || !ownerPassword}>{busy ? "Sending…" : "Send verification link"}</button>
+                      </form>
+                    ) : (
+                      <p className="saas-owner-email-help">Only the organization owner can request a sign-in email change.</p>
+                    )}
+                  </section>
                 </>
               ) : <p>You need organization-wide store management access to change business settings.</p>}
             </section>

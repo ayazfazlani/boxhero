@@ -126,7 +126,7 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
         <div>
           <span className="muted">BUSINESS WORKSPACE</span>
           <h1>{user.organization.name}</h1>
-          <p>{categoryLabels[user.organization.business_category] ?? "Business"} · {user.organization.default_currency}</p>
+          <p>{categoryLabels[selectedStore?.business_category ?? user.organization.business_category] ?? "Business"} · {selectedStore?.default_currency ?? user.organization.default_currency}</p>
         </div>
       </header>
       {salesLoading && <div className="saas-dashboard-loading" role="status">Loading sales overview…</div>}

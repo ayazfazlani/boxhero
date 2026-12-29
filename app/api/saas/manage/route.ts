@@ -103,9 +103,15 @@ export async function GET() {
     const result = await withSaasTenant(user.organization.id, user.id, async () => {
       const [organization, stores, members, roles, permissions, limits, categoryChoices] = await Promise.all([
         saasQuery(
-          `SELECT name, business_category, default_currency, timezone, brand_logo_url, owner_user_id
-           FROM organizations WHERE id = $1`,
-          [user.organization.id]
+          `SELECT o.name, o.business_category, o.brand_logo_url, o.owner_user_id,
+                  CASE WHEN o.owner_user_id = $2 OR $3::boolean THEN u.email END AS owner_email,
+                  CASE WHEN o.owner_user_id = $2 OR $3::boolean
+                    THEN (u.email_verified_at IS NOT NULL) ELSE false
+                  END AS owner_email_verified
+           FROM organizations o
+           JOIN users u ON u.id = o.owner_user_id
+           WHERE o.id = $1`,
+          [user.organization.id, user.id, canManageTeam]
         ),
         saasQuery(
           `SELECT st.id, st.name, st.slug, st.business_category,
@@ -997,8 +1003,6 @@ export async function POST(request: Request) {
           if (!orgPermission("stores.manage")) throw new ManagementError(403, "You do not have permission to update organization settings.");
           const name = typeof value.name === "string" ? value.name.trim() : "";
           const category = typeof value.category === "string" ? value.category : "";
-          const currency = typeof value.currency === "string" ? value.currency.trim().toUpperCase() : "";
-          const timezone = typeof value.timezone === "string" ? value.timezone.trim() : "";
           const brandLogoUrl = typeof value.brandLogoUrl === "string" ? value.brandLogoUrl.trim() : "";
           let validBrandLogoUrl = "";
           if (brandLogoUrl) {
@@ -1013,17 +1017,16 @@ export async function POST(request: Request) {
             }
           }
           if (!name || name.length > 120 ||
-              !["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"].includes(category) ||
-              !/^[A-Z]{3}$/.test(currency) || !validTimezone(timezone)) {
-            throw new ManagementError(400, "Enter a valid business name, category, currency, and timezone.");
+              !["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"].includes(category)) {
+            throw new ManagementError(400, "Enter a valid business name and default store category.");
           }
           await saasQuery(
             `UPDATE organizations SET name = $2, business_category = $3,
-                    default_currency = $4, timezone = $5, brand_logo_url = $6, updated_at = now()
+                    brand_logo_url = $4, updated_at = now()
              WHERE id = $1`,
-            [organizationId, name, category, currency, timezone, validBrandLogoUrl || null]
+            [organizationId, name, category, validBrandLogoUrl || null]
           );
-          await writeAudit("organization.settings.updated", userId, organizationId, "organization", String(organizationId), { name, category, currency, timezone, hasBrandLogo: Boolean(validBrandLogoUrl) });
+          await writeAudit("organization.settings.updated", userId, organizationId, "organization", String(organizationId), { name, category, hasBrandLogo: Boolean(validBrandLogoUrl) });
           return { message: "Organization settings saved." };
         }
 
