@@ -25,6 +25,17 @@ type SalesOverview = {
   }>;
 };
 
+type DashboardOrder = {
+  id: number;
+  orderNumber: string;
+  status: string;
+  currency: string;
+  total: number;
+  createdAt: string;
+  customerName: string | null;
+  customerPhone: string | null;
+};
+
 const categoryLabels: Record<string, string> = {
   general_retail: "General retail",
   clothing: "Clothing & fashion",
@@ -72,6 +83,9 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
   const [sales, setSales] = useState<SalesOverview | null>(null);
   const [salesLoading, setSalesLoading] = useState(false);
   const [salesError, setSalesError] = useState("");
+  const [openOrders, setOpenOrders] = useState<DashboardOrder[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState("");
 
   useEffect(() => {
     if (!storeId || !canViewSales) {
@@ -104,6 +118,52 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
       });
 
     return () => controller.abort();
+  }, [canViewSales, storeId]);
+
+  useEffect(() => {
+    if (!storeId || !canViewSales) {
+      setOpenOrders([]);
+      setOrdersLoading(false);
+      setOrdersError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    setOrdersLoading(true);
+    setOrdersError("");
+    setOpenOrders([]);
+    let requestPending = false;
+    const loadOpenOrders = () => {
+      if (requestPending || controller.signal.aborted) return;
+      requestPending = true;
+      void fetch(`/api/saas/orders?storeId=${storeId}&filter=open&limit=5`, {
+        cache: "no-store",
+        signal: controller.signal,
+      })
+        .then(async (response) => {
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "Could not load open store orders.");
+          if (!controller.signal.aborted) {
+            setOpenOrders(Array.isArray(result.orders) ? result.orders as DashboardOrder[] : []);
+            setOrdersError("");
+          }
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setOrdersError(error instanceof Error ? error.message : "Could not load open store orders.");
+        })
+        .finally(() => {
+          requestPending = false;
+          if (!controller.signal.aborted) setOrdersLoading(false);
+        });
+    };
+    loadOpenOrders();
+    const refreshTimer = window.setInterval(loadOpenOrders, 30_000);
+
+    return () => {
+      window.clearInterval(refreshTimer);
+      controller.abort();
+    };
   }, [canViewSales, storeId]);
 
   const salesDays = (sales?.dailyTotals ?? []).slice(0, 30).reverse();
@@ -178,6 +238,36 @@ export function SaasDashboard({ user }: { user: SaasUser }) {
               )}
             </article>
           </div>
+        </section>
+      )}
+      {canViewSales && (
+        <section className="saas-card saas-dashboard-orders">
+          <div className="saas-dashboard-orders-heading">
+            <div><span className="muted">PUBLIC STOREFRONT</span><h2>Open orders</h2></div>
+            <Link className="button small" href="/app/orders">View all</Link>
+          </div>
+          {ordersError && <p className="notice error" role="alert">{ordersError}</p>}
+          {ordersLoading ? (
+            <p className="saas-dashboard-orders-empty" role="status">Loading open orders…</p>
+          ) : openOrders.length ? (
+            <div className="saas-dashboard-order-list">
+              {openOrders.map((order) => {
+                const phone = order.customerPhone?.replace(/\D/g, "") ?? "";
+                const whatsappUrl = phone.length >= 8 && phone.length <= 15
+                  ? `https://wa.me/${phone}?text=${encodeURIComponent(`Hello ${order.customerName || "there"}, about your order ${order.orderNumber}.`)}`
+                  : null;
+                return (
+                  <article className="saas-dashboard-order-row" key={order.id}>
+                    <div><strong>{order.orderNumber}</strong><span>{order.customerName || "Customer"} · {order.status}</span></div>
+                    <strong>{currencyLabel(order.total, order.currency)}</strong>
+                    {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="saas-dashboard-orders-empty">No open public orders. New storefront requests will appear here.</p>
+          )}
         </section>
       )}
       <section className="saas-grid">

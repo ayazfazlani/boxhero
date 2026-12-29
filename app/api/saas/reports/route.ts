@@ -72,12 +72,12 @@ export async function GET(request: Request) {
                FROM order_items oi
                JOIN orders o2 ON o2.id = oi.order_id AND o2.organization_id = oi.organization_id AND o2.store_id = oi.store_id
                WHERE o2.organization_id = $1 AND o2.store_id = $2
-                 AND o2.status NOT IN ('canceled', 'refunded')
+                 AND o2.status IN ('confirmed', 'fulfilled')
                  ${dateFilterSql.replace(/\bo\./g, "o2.")}
              ), 0) AS units_sold
            FROM orders o
            WHERE o.organization_id = $1 AND o.store_id = $2
-             AND o.status NOT IN ('canceled', 'refunded')
+             AND o.status IN ('confirmed', 'fulfilled')
              ${dateFilterSql}`,
           params
         ),
@@ -95,7 +95,7 @@ export async function GET(request: Request) {
              AND o.organization_id = oi.organization_id
              AND o.store_id = oi.store_id
            WHERE o.organization_id = $1 AND o.store_id = $2
-             AND o.status NOT IN ('canceled', 'refunded')
+             AND o.status IN ('confirmed', 'fulfilled')
              ${dateFilterSql}
            GROUP BY oi.product_name
            ORDER BY units_sold DESC, revenue DESC
@@ -113,7 +113,7 @@ export async function GET(request: Request) {
              COALESCE(SUM(o.total), 0) AS total_sales
            FROM orders o
            WHERE o.organization_id = $1 AND o.store_id = $2
-             AND o.status NOT IN ('canceled', 'refunded')
+             AND o.status IN ('confirmed', 'fulfilled')
              ${dateFilterSql}
            GROUP BY o.created_at::date
            ORDER BY o.created_at::date DESC

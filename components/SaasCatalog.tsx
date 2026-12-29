@@ -464,6 +464,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
             name,
             brand,
             categoryName: productCategory.trim(),
+            imageUrls,
             variants: variants.map((variant, index) => ({
               variantId: Number(product.variants[index]?.variant_id),
               sku: variant.sku,
@@ -475,6 +476,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Could not update product.");
         setEditingProductId(null);
+        setImageUrls([]);
         setFormOpen(false);
         setNotice("Product details updated.");
         await loadCatalog();
@@ -533,6 +535,7 @@ export function SaasCatalog({ user }: { user: SaasUser }) {
     setName(product.name);
     setBrand(product.brand ?? "");
     setProductCategory(product.category_name ?? "");
+    setImageUrls(product.images);
     setVariants(product.variants.map((variant) => ({
       sku: variant.sku ?? "",
       barcode: "",

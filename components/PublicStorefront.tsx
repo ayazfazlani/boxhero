@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   IconCart,
@@ -91,6 +91,8 @@ export function PublicStorefront({ slug }: { slug: string }) {
   const [customerAddress, setCustomerAddress] = useState("");
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [orderConfirmation, setOrderConfirmation] = useState<string | null>(null);
+  const [whatsappConfirmationUrl, setWhatsappConfirmationUrl] = useState<string | null>(null);
+  const checkoutFormRef = useRef<HTMLFormElement>(null);
 
   // Quick View Modal
   const [quickViewProduct, setQuickViewProduct] = useState<PublicVariant | null>(null);
@@ -251,11 +253,13 @@ export function PublicStorefront({ slug }: { slug: string }) {
     });
   }
 
-  async function handlePlaceOrder(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!checkoutLocationId || cartItems.length === 0) return;
+  async function submitOrder(sendToWhatsApp: boolean, whatsappUrl: string | null = null) {
+    if (!checkoutLocationId || cartItems.length === 0 || checkoutBusy) return;
+    const whatsappWindow = sendToWhatsApp ? window.open("", "_blank") : null;
+    if (whatsappWindow) whatsappWindow.opener = null;
     setCheckoutBusy(true);
     setError("");
+    setWhatsappConfirmationUrl(null);
     try {
       const response = await fetch(`/api/saas/public-store/${encodeURIComponent(slug)}`, {
         method: "POST",
@@ -274,17 +278,36 @@ export function PublicStorefront({ slug }: { slug: string }) {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not place order.");
-      setOrderConfirmation(`Order #${result.orderNumber} was received. The store will confirm availability, delivery or pickup, and payment details.`);
+      const orderNumber = typeof result.orderNumber === "string" ? result.orderNumber : "";
+      let confirmationUrl: string | null = null;
+      if (sendToWhatsApp && whatsappUrl && orderNumber) {
+        const messageUrl = new URL(whatsappUrl);
+        const message = messageUrl.searchParams.get("text") || "";
+        messageUrl.searchParams.set("text", `${message}\nOrder reference: ${orderNumber}`);
+        confirmationUrl = messageUrl.toString();
+        setWhatsappConfirmationUrl(confirmationUrl);
+        if (whatsappWindow) whatsappWindow.location.href = confirmationUrl;
+      }
+      const confirmation = `Order #${orderNumber} was received. The store will confirm availability, delivery or pickup, and payment details.`;
+      setOrderConfirmation(sendToWhatsApp
+        ? `${confirmation} ${whatsappWindow ? "WhatsApp opened with the order ready to send." : "Open WhatsApp below to notify the store."}`
+        : confirmation);
       setCart({});
       setCustomerName("");
       setCustomerEmail("");
       setCustomerPhone("");
       setCustomerAddress("");
     } catch (err) {
+      whatsappWindow?.close();
       setError(err instanceof Error ? err.message : "Failed to place order.");
     } finally {
       setCheckoutBusy(false);
     }
+  }
+
+  function handlePlaceOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitOrder(false);
   }
 
   if (loading) {
@@ -332,6 +355,10 @@ export function PublicStorefront({ slug }: { slug: string }) {
     customerEmail,
     deliveryInstructions: customerAddress,
   });
+  function handleWhatsAppOrder() {
+    if (!checkoutFormRef.current?.reportValidity()) return;
+    void submitOrder(true, whatsappOrderUrl);
+  }
   const socialLinkLabels: Record<string, string> = {
     website: "Website",
     instagram: "Instagram",
@@ -804,6 +831,12 @@ export function PublicStorefront({ slug }: { slug: string }) {
                 </div>
                 <h4>Thank You!</h4>
                 <p>{orderConfirmation}</p>
+                {whatsappConfirmationUrl && (
+                  <a className="cart-whatsapp-order" href={whatsappConfirmationUrl} target="_blank" rel="noopener noreferrer">
+                    <IconWhatsApp size={19} />
+                    <span>Open WhatsApp to notify the store</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   className="public-btn-primary"
@@ -891,11 +924,11 @@ export function PublicStorefront({ slug }: { slug: string }) {
                 </div>
                 <p className="cart-subtotal-note">Delivery charges and taxes, if any, are confirmed by the store.</p>
 
-                <form className="cart-checkout-form" onSubmit={(e) => void handlePlaceOrder(e)}>
+                <form ref={checkoutFormRef} className="cart-checkout-form" onSubmit={handlePlaceOrder}>
                   <div className="cart-checkout-heading">
                     <span className="cart-drawer-eyebrow">CHECKOUT</span>
                     <h3>How would you like to order?</h3>
-                    <p>Name and phone are required for an online request. Add them here if you also want them included in your WhatsApp message.</p>
+                    <p>Your order is saved to the store dashboard. WhatsApp opens with the order details ready for you to send.</p>
                   </div>
 
                   {error && <div className="notice error">{error}</div>}
@@ -960,27 +993,27 @@ export function PublicStorefront({ slug }: { slug: string }) {
                   </label>
 
                   {whatsappOrderUrl ? (
-                    <a
+                    <button
+                      type="button"
                       className="cart-whatsapp-order"
-                      href={whatsappOrderUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      disabled={checkoutBusy}
+                      onClick={handleWhatsAppOrder}
                     >
                       <IconWhatsApp size={19} />
-                      <span>Send order via WhatsApp</span>
-                    </a>
+                      <span>{checkoutBusy ? "Creating order…" : "Place order & open WhatsApp"}</span>
+                    </button>
                   ) : (
                     <p className="cart-whatsapp-unavailable">
-                      WhatsApp ordering isn’t configured for this store. You can still submit an online order request below.
+                      WhatsApp isn’t configured for this store. You can still submit an order request and the store will see it on the dashboard.
                     </p>
                   )}
                   {whatsappOrderUrl && (
                     <p className="cart-order-note">
-                      WhatsApp opens with your cart details ready. Review the message and tap Send; the store will confirm availability and payment.
+                      The order is recorded first. Review the prepared WhatsApp message and tap Send to notify the store.
                     </p>
                   )}
 
-                  <div className="cart-order-divider"><span>or submit an order request</span></div>
+                  <div className="cart-order-divider"><span>or save without opening WhatsApp</span></div>
                   <p className="cart-order-note">
                     The store will follow up to confirm fulfillment and payment. This does not process an online payment.
                   </p>

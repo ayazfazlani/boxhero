@@ -366,6 +366,14 @@ export async function POST(request: Request) {
           !Array.isArray(value.variants) || value.variants.length < 1 || value.variants.length > 100) {
         return fail(400, "Enter a product name, valid brand and category, and its variant details.");
       }
+      const hasImageUrls = value.imageUrls !== undefined;
+      if (hasImageUrls && (!Array.isArray(value.imageUrls) || value.imageUrls.length > 10 ||
+          value.imageUrls.some((image) =>
+            typeof image !== "string" || image.length > 1000 || !image.startsWith("https://")
+          ))) {
+        return fail(400, "Add up to 10 valid HTTPS product image URLs.");
+      }
+      const imageUrls = hasImageUrls ? value.imageUrls as string[] : [];
       const variants: Array<{ id: number; sku: string; price: number; cost: number }> = [];
       const seenVariantIds = new Set<number>();
       for (const candidate of value.variants) {
@@ -384,13 +392,48 @@ export async function POST(request: Request) {
       try {
         return await withSaasTenant(user.organization.id, user.id, () =>
           saasTransaction(async () => {
+            const imageTable = hasImageUrls
+              ? await saasQuery<{ available: boolean }>(
+                  "SELECT to_regclass('public.product_images') IS NOT NULL AS available"
+                )
+              : null;
+            const storesMultipleImages = imageTable?.rows[0]?.available ?? false;
+            if (hasImageUrls && !storesMultipleImages && imageUrls.length > 1) {
+              return fail(503, "Multiple product images need database migration 0011. Apply the migration, then save the images again.");
+            }
             const updated = await saasQuery(
               `UPDATE products
-               SET name = $4, brand = $5, category_name = NULLIF($6, ''), updated_at = now()
+               SET name = $4, brand = $5, category_name = NULLIF($6, ''),
+                   featured_image_url = CASE WHEN $7::boolean THEN $8 ELSE featured_image_url END,
+                   updated_at = now()
                WHERE organization_id = $1 AND store_id = $2 AND id = $3 AND status = 'active'`,
-              [user.organization.id, storeId, productId, name, brand || null, categoryName]
+              [
+                user.organization.id,
+                storeId,
+                productId,
+                name,
+                brand || null,
+                categoryName,
+                hasImageUrls,
+                imageUrls[0] ?? null,
+              ]
             );
             if (!updated.rowCount) return fail(404, "Active product not found.");
+            if (hasImageUrls && storesMultipleImages) {
+              await saasQuery(
+                `DELETE FROM product_images
+                 WHERE organization_id = $1 AND store_id = $2 AND product_id = $3`,
+                [user.organization.id, storeId, productId]
+              );
+              for (const [sortOrder, imageUrl] of imageUrls.entries()) {
+                await saasQuery(
+                  `INSERT INTO product_images(
+                     organization_id, store_id, product_id, image_url, sort_order
+                   ) VALUES ($1, $2, $3, $4, $5)`,
+                  [user.organization.id, storeId, productId, imageUrl, sortOrder]
+                );
+              }
+            }
             for (const variant of variants) {
               const changed = await saasQuery(
                 `UPDATE product_variants
@@ -496,14 +539,16 @@ export async function POST(request: Request) {
       return fail(400, "Enter an item name, category, a product URL when publishing, and between 1 and 100 valid variants.");
     }
 
+    let productImagesAvailable = false;
     if (imageUrls.length) {
       const imageTable = await withSaasTenant(user.organization.id, user.id, () =>
         saasQuery<{ available: boolean }>(
           "SELECT to_regclass('public.product_images') IS NOT NULL AS available"
         )
       );
-      if (!imageTable.rows[0]?.available) {
-        return fail(503, "Product image storage is not ready. Apply database migration 0011, then upload images again.");
+      productImagesAvailable = Boolean(imageTable.rows[0]?.available);
+      if (!productImagesAvailable && imageUrls.length > 1) {
+        return fail(503, "Multiple product images need database migration 0011. Apply the migration, then upload the images again.");
       }
     }
 
@@ -755,13 +800,15 @@ export async function POST(request: Request) {
               ]
             );
             const productId = Number(product.rows[0].id);
-            for (const [sortOrder, imageUrl] of imageUrls.entries()) {
-              await saasQuery(
-                `INSERT INTO product_images(
-                   organization_id, store_id, product_id, image_url, sort_order
-                 ) VALUES ($1, $2, $3, $4, $5)`,
-                [user.organization.id, storeId, productId, imageUrl, sortOrder]
-              );
+            if (productImagesAvailable) {
+              for (const [sortOrder, imageUrl] of imageUrls.entries()) {
+                await saasQuery(
+                  `INSERT INTO product_images(
+                     organization_id, store_id, product_id, image_url, sort_order
+                   ) VALUES ($1, $2, $3, $4, $5)`,
+                  [user.organization.id, storeId, productId, imageUrl, sortOrder]
+                );
+              }
             }
             await saasQuery(
               `INSERT INTO product_categories(organization_id, store_id, name)

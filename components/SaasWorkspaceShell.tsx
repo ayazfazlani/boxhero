@@ -40,6 +40,7 @@ const links: Array<{
     { href: "/app/stock-out", title: "Stock Out", icon: "↙", permission: "inventory.read" },
     { href: "/app/adjust", title: "Adjust", icon: "±", permission: "inventory.read" },
     { href: "/app/transactions", title: "Transactions", icon: "⇄", permission: "inventory.read" },
+    { href: "/app/orders", title: "Orders", icon: "▣", permission: "inventory.read" },
     { href: "/app/analytics", title: "Analytics", icon: "▥", permission: "inventory.read" },
     { href: "/app/reports", title: "Sales Reports", icon: "▤", permission: "inventory.read" },
     { href: "/app/summary", title: "Summary", icon: "◫", permission: "inventory.read" },
@@ -47,7 +48,7 @@ const links: Array<{
     { href: "/app/admin", title: "Admin", icon: "⚙", permission: null, adminOnly: true },
   ];
 
-const mobileNavigationHrefs = ["/app", "/app/catalog", "/app/stock-in", "/app/transactions"];
+const mobileNavigationHrefs = ["/app", "/app/catalog", "/app/orders", "/app/transactions"];
 
 export function SaasWorkspaceShell({
   user,
