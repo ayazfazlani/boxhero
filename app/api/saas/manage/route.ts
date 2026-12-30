@@ -5,6 +5,7 @@ import { currentSaasUser } from "@/lib/saas-auth";
 import { saasQuery, saasTransaction, withSaasTenant } from "@/lib/saas-db";
 import { isSaasDatabaseConnectionError } from "@/lib/saas-errors";
 import { sanitizeRichTextHtml } from "@/lib/rich-text";
+import { normalizeOptionalWhatsAppPhone } from "@/lib/whatsapp-phone";
 import {
   sendSaasTeamAccessEmail,
   sendSaasTeamInvitationEmail,
@@ -116,7 +117,8 @@ export async function GET() {
         saasQuery(
           `SELECT st.id, st.name, st.slug, st.business_category,
                   COALESCE(st.category_name, 'Other') AS category_name,
-                  st.default_currency, st.status,
+                  st.default_currency, NULLIF(st.settings->>'whatsapp', '') AS whatsapp_phone,
+                  st.status,
                   (SELECT jsonb_build_object(
                     'id', fs.id, 'slug', fs.slug, 'published', fs.published,
                     'publicEnabled', fs.public_enabled,
@@ -446,6 +448,20 @@ export async function POST(request: Request) {
             : categoryLabels[category] ?? "Other";
           const currency = typeof value.currency === "string" ? value.currency.trim().toUpperCase() : "";
           const status = typeof value.status === "string" ? value.status : "";
+          const hasWhatsappFields =
+            value.whatsappCountryCode !== undefined || value.whatsappNumber !== undefined;
+          let whatsappPhone: string | null = null;
+          if (hasWhatsappFields) {
+            const whatsappCountryCode = typeof value.whatsappCountryCode === "string"
+              ? value.whatsappCountryCode.trim()
+              : "";
+            const whatsappNumber = typeof value.whatsappNumber === "string"
+              ? value.whatsappNumber.trim()
+              : "";
+            const parsedPhone = normalizeOptionalWhatsAppPhone(whatsappCountryCode, whatsappNumber);
+            if (!parsedPhone.ok) throw new ManagementError(400, parsedPhone.error);
+            whatsappPhone = parsedPhone.phone;
+          }
           if (!storeId || !name || name.length > 120 ||
               !["general_retail", "clothing", "electronics", "mobile", "pharmacy", "hotel", "other"].includes(category) ||
               !/^[A-Z]{3}$/.test(currency) || !["active", "suspended", "closed"].includes(status)) {
@@ -465,12 +481,25 @@ export async function POST(request: Request) {
           }
           const updated = await saasQuery(
             `UPDATE stores SET name = $3, business_category = $4, category_name = $5,
-                    default_currency = $6, status = $7, updated_at = now()
+                    default_currency = $6, status = $7,
+                    settings = CASE WHEN $8::boolean THEN
+                      CASE WHEN $9::text IS NULL
+                        THEN COALESCE(settings, '{}'::jsonb) - 'whatsapp'
+                        ELSE jsonb_set(COALESCE(settings, '{}'::jsonb), '{whatsapp}', to_jsonb($9::text), true)
+                      END
+                    ELSE settings END,
+                    updated_at = now()
              WHERE organization_id = $1 AND id = $2`,
-            [organizationId, storeId, name, category, categoryName, currency, status]
+            [
+              organizationId, storeId, name, category, categoryName, currency, status,
+              hasWhatsappFields, whatsappPhone,
+            ]
           );
           if (!updated.rowCount) throw new ManagementError(404, "Store not found.");
-          await writeAudit("store.updated", userId, organizationId, "store", String(storeId), { name, category, currency, status });
+          await writeAudit("store.updated", userId, organizationId, "store", String(storeId), {
+            name, category, currency, status,
+            ...(hasWhatsappFields ? { whatsappConfigured: Boolean(whatsappPhone) } : {}),
+          });
           return { message: "Store settings saved." };
         }
 

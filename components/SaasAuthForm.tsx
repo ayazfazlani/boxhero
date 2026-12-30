@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { businessCategories } from "@/lib/saas-categories";
+import { whatsappCountryCodes } from "@/lib/whatsapp-phone";
 
 type Mode = "register" | "login";
 
@@ -26,45 +27,6 @@ const registrationFields = {
   whatsappCountryCode: "",
   whatsappNumber: "",
 };
-
-const whatsappCountryCodes = [
-  ["US / Canada", "+1"],
-  ["United Kingdom", "+44"],
-  ["Pakistan", "+92"],
-  ["India", "+91"],
-  ["United Arab Emirates", "+971"],
-  ["Saudi Arabia", "+966"],
-  ["Qatar", "+974"],
-  ["Kuwait", "+965"],
-  ["Bahrain", "+973"],
-  ["Oman", "+968"],
-  ["Bangladesh", "+880"],
-  ["Sri Lanka", "+94"],
-  ["Australia", "+61"],
-  ["New Zealand", "+64"],
-  ["Singapore", "+65"],
-  ["Malaysia", "+60"],
-  ["Indonesia", "+62"],
-  ["Philippines", "+63"],
-  ["Thailand", "+66"],
-  ["Japan", "+81"],
-  ["South Korea", "+82"],
-  ["China", "+86"],
-  ["Germany", "+49"],
-  ["France", "+33"],
-  ["Italy", "+39"],
-  ["Spain", "+34"],
-  ["Netherlands", "+31"],
-  ["Switzerland", "+41"],
-  ["Sweden", "+46"],
-  ["Turkey", "+90"],
-  ["Egypt", "+20"],
-  ["South Africa", "+27"],
-  ["Nigeria", "+234"],
-  ["Kenya", "+254"],
-  ["Brazil", "+55"],
-  ["Mexico", "+52"],
-] as const;
 
 export function SaasAuthForm({ mode }: { mode: Mode }) {
   const router = useRouter();

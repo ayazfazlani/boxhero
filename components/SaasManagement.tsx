@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import type { SaasUser } from "@/lib/saas-auth";
 import { useSaasStoreSelection } from "@/components/SaasWorkspaceShell";
 import { saasCurrencies } from "@/lib/saas-currencies";
+import { splitWhatsAppPhone, whatsappCountryCodes } from "@/lib/whatsapp-phone";
 import { PageContentSkeleton } from "@/components/LoadingSkeleton";
 import { RichTextEditor } from "@/components/RichTextEditor";
 
@@ -40,6 +41,7 @@ type Store = {
   business_category: string;
   category_name: string;
   default_currency: string;
+  whatsapp_phone: string | null;
   status: string;
   storefront: {
     id: string | number;
@@ -139,7 +141,15 @@ export function SaasManagement({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedStoreId, setSelectedStoreIdLocal] = useState(String(globalStoreId || user.stores[0]?.id || ""));
-  const [storeForm, setStoreForm] = useState({ name: "", category: user.organization.business_category, categoryName: "", currency: user.organization.default_currency, status: "active" });
+  const [storeForm, setStoreForm] = useState({
+    name: "",
+    category: user.organization.business_category,
+    categoryName: "",
+    currency: user.organization.default_currency,
+    status: "active",
+    whatsappCountryCode: "",
+    whatsappNumber: "",
+  });
   const [createStoreForm, setCreateStoreForm] = useState({ name: "", category: user.organization.business_category, categoryName: "", currency: initialStoreCurrency });
   const [firstLocation, setFirstLocation] = useState(blankLocation());
   const [locationForm, setLocationForm] = useState(blankLocation());
@@ -410,6 +420,7 @@ export function SaasManagement({
       categoryName: selectedStore.category_name ?? "",
       currency: selectedStore.default_currency,
       status: selectedStore.status,
+      ...splitWhatsAppPhone(selectedStore.whatsapp_phone),
     });
     setStorefrontForm({
       slug: selectedStore.storefront?.slug ?? `${selectedStore.slug}-shop`,
@@ -709,6 +720,37 @@ export function SaasManagement({
                         {!saasCurrencies.some(([code]) => code === storeForm.currency) && <option value={storeForm.currency}>{storeForm.currency}</option>}
                         {saasCurrencies.map(([code, currencyName]) => <option key={code} value={code}>{code} · {currencyName}</option>)}
                       </select></label>
+                      <details className="saas-register-optional saas-auth-field-wide">
+                        <summary>WhatsApp orders <span>(optional · {selectedStore.whatsapp_phone ? "configured" : "not set"})</span></summary>
+                        <div className="saas-phone-input-row">
+                          <label>
+                            Country code
+                            <select
+                              required={Boolean(storeForm.whatsappNumber.trim())}
+                              value={storeForm.whatsappCountryCode}
+                              onChange={(event) => setStoreForm({ ...storeForm, whatsappCountryCode: event.target.value })}
+                            >
+                              <option value="">Select country code</option>
+                              {whatsappCountryCodes.map(([country, code]) => (
+                                <option key={`${country}-${code}`} value={code}>{country} ({code})</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            WhatsApp number
+                            <input
+                              type="tel"
+                              inputMode="tel"
+                              autoComplete="tel-national"
+                              maxLength={24}
+                              value={storeForm.whatsappNumber}
+                              onChange={(event) => setStoreForm({ ...storeForm, whatsappNumber: event.target.value })}
+                              placeholder="300 1234567"
+                            />
+                          </label>
+                        </div>
+                        <small className="saas-field-hint">Customers will use this store-specific number to send order requests from the public storefront. Leave blank to turn off WhatsApp ordering.</small>
+                      </details>
                       <label>Status<select value={storeForm.status} onChange={(event) => setStoreForm({ ...storeForm, status: event.target.value })}>
                         <option value="active">Active</option><option value="suspended">Suspended</option><option value="closed">Closed</option>
                       </select></label>

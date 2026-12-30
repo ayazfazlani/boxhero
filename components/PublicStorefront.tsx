@@ -14,6 +14,7 @@ import {
   IconWhatsApp,
 } from "@/components/icons/PublicIcons";
 import { buildStorefrontWhatsAppOrderUrl } from "@/lib/storefront-whatsapp";
+import { buildStorefrontOrderPdf } from "@/lib/storefront-order-pdf";
 
 interface StockLocationBalance {
   location_id: number | string;
@@ -69,6 +70,12 @@ export interface PublicStoreData {
   };
   locations: PublicLocation[];
   products: PublicVariant[];
+}
+
+function stockAtLocation(variant: PublicVariant, locationId: string) {
+  if (!variant.stock_by_location) return Number(variant.quantity);
+  const balance = variant.stock_by_location.find((entry) => String(entry.location_id) === locationId);
+  return Number(balance?.quantity ?? 0);
 }
 
 export function PublicStorefront({ slug }: { slug: string }) {
@@ -222,6 +229,12 @@ export function PublicStorefront({ slug }: { slug: string }) {
     }
     return list;
   }, [data?.products, cart]);
+  const availableCheckoutLocations = useMemo(
+    () => (data?.locations ?? []).filter((location) =>
+      cartItems.every(({ variant, quantity }) => stockAtLocation(variant, String(location.id)) >= quantity)
+    ),
+    [cartItems, data?.locations]
+  );
 
   const cartTotal = useMemo(() => {
     return cartItems.reduce((sum, item) => sum + Number(item.variant.price) * item.quantity, 0);
@@ -232,12 +245,26 @@ export function PublicStorefront({ slug }: { slug: string }) {
   }, [cartItems]);
 
   function addToCart(variant: PublicVariant, quantity = 1) {
-    setCart((prev) => {
-      const current = prev[variant.variant_id] || 0;
-      const available = Number(variant.quantity);
-      const next = Math.min(current + quantity, available > 0 ? available : current + quantity);
-      return { ...prev, [variant.variant_id]: next };
+    const requestedCart = { ...cart, [variant.variant_id]: (cart[variant.variant_id] || 0) + quantity };
+    const possibleLocations = (data?.locations ?? []).filter((location) => {
+      if (selectedLocationId !== "all" && String(location.id) !== selectedLocationId) return false;
+      return Object.entries(requestedCart).every(([variantId, requestedQuantity]) => {
+        const cartVariant = data?.products.find((item) => item.variant_id === variantId);
+        return Boolean(cartVariant && stockAtLocation(cartVariant, String(location.id)) >= requestedQuantity);
+      });
     });
+    const destination = possibleLocations.find((location) => String(location.id) === checkoutLocationId)
+      ?? possibleLocations[0];
+    if (!destination) {
+      setError("Your cart needs one pickup location that has all selected items in stock. Choose a location or remove an item.");
+      setCartDrawerOpen(true);
+      return;
+    }
+    setError("");
+    setOrderConfirmation(null);
+    setWhatsappConfirmationUrl(null);
+    setCheckoutLocationId(String(destination.id));
+    setCart(requestedCart);
     setCartDrawerOpen(true);
   }
 
@@ -355,6 +382,38 @@ export function PublicStorefront({ slug }: { slug: string }) {
     customerEmail,
     deliveryInstructions: customerAddress,
   });
+  function downloadOrderListPdf() {
+    const locationName = locations.find((location) => String(location.id) === checkoutLocationId);
+    const lines = [
+      `${store.name} - Order list`,
+      `Created: ${new Date().toLocaleString()}`,
+      `Pickup / delivery: ${[locationName?.name, locationName?.city].filter(Boolean).join(" - ") || "Not selected"}`,
+      ...(customerName.trim() ? [`Customer: ${customerName.trim()}`] : []),
+      ...(customerPhone.trim() ? [`Phone: ${customerPhone.trim()}`] : []),
+      "",
+      ...cartItems.flatMap(({ variant, quantity }) => {
+        const options = Object.entries(variant.options ?? {}).map(([key, value]) => `${key}: ${value}`).join(", ");
+        const lineTotal = Number(variant.price) * quantity;
+        return [
+          `${quantity} x ${variant.name}${options ? ` (${options})` : ""}`,
+          `   ${variant.currency || currency} ${Number(variant.price).toLocaleString()} each - ${variant.currency || currency} ${lineTotal.toLocaleString()}`,
+        ];
+      }),
+      "",
+      `Subtotal: ${currency} ${cartTotal.toLocaleString()}`,
+      "Delivery charges and taxes, if any, are confirmed by the store.",
+    ];
+    const pdf = new Blob([buildStorefrontOrderPdf(lines)], { type: "application/pdf" });
+    const url = URL.createObjectURL(pdf);
+    const link = document.createElement("a");
+    const filename = store.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "store";
+    link.href = url;
+    link.download = `${filename}-order-list.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   function handleWhatsAppOrder() {
     if (!checkoutFormRef.current?.reportValidity()) return;
     void submitOrder(true, whatsappOrderUrl);
@@ -516,7 +575,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
                   onChange={(e) => setSelectedLocationId(e.target.value)}
                 >
                   <option value="all">All Locations ({locations.length})</option>
-                  {locations.map((loc) => (
+                  {availableCheckoutLocations.map((loc) => (
                     <option key={loc.id} value={String(loc.id)}>
                       {loc.name} {loc.city ? `(${loc.city})` : ""}
                     </option>
@@ -604,7 +663,11 @@ export function PublicStorefront({ slug }: { slug: string }) {
         ) : (
           <div className="storefront-products-grid">
             {filteredProducts.map(({ main, variants }) => {
-              const totalStock = variants.reduce((sum, v) => sum + Number(v.quantity || 0), 0);
+              const totalStock = variants.reduce((sum, variant) => sum + (
+                selectedLocationId === "all"
+                  ? Number(variant.quantity || 0)
+                  : stockAtLocation(variant, selectedLocationId)
+              ), 0);
               const minPrice = Math.min(...variants.map((v) => Number(v.price)));
               const hasMultipleVariants = variants.length > 1;
               const productImage = main.featured_image_url || main.images[0] || null;
@@ -851,6 +914,7 @@ export function PublicStorefront({ slug }: { slug: string }) {
             ) : cartItems.length === 0 ? (
               <div className="cart-drawer-empty">
                 <IconCart size={40} style={{ color: "#cbd5e1", margin: "0 auto 12px", display: "block" }} />
+                {error && <p className="notice error" role="alert">{error}</p>}
                 <p>Your cart is empty.</p>
                 <button
                   type="button"
@@ -897,8 +961,8 @@ export function PublicStorefront({ slug }: { slug: string }) {
                         <span>{quantity}</span>
                         <button
                           type="button"
-                          onClick={() => updateQuantity(variant.variant_id, quantity + 1, Number(variant.quantity))}
-                          disabled={quantity >= Number(variant.quantity)}
+                          onClick={() => updateQuantity(variant.variant_id, quantity + 1, stockAtLocation(variant, checkoutLocationId))}
+                          disabled={quantity >= stockAtLocation(variant, checkoutLocationId)}
                           aria-label={`Increase ${variant.name} quantity`}
                         >
                           +
@@ -1013,6 +1077,13 @@ export function PublicStorefront({ slug }: { slug: string }) {
                     </p>
                   )}
 
+                  <button
+                    type="button"
+                    className="public-btn-secondary full-width"
+                    onClick={downloadOrderListPdf}
+                  >
+                    Download order list PDF
+                  </button>
                   <div className="cart-order-divider"><span>or save without opening WhatsApp</span></div>
                   <p className="cart-order-note">
                     The store will follow up to confirm fulfillment and payment. This does not process an online payment.

@@ -8,6 +8,7 @@ import {
   businessCategories,
   type BusinessCategory,
 } from "@/lib/saas-categories";
+import { normalizeOptionalWhatsAppPhone } from "@/lib/whatsapp-phone";
 
 export { businessCategories };
 export type { BusinessCategory };
@@ -99,8 +100,7 @@ export function parseOnboardingInput(value: unknown): OnboardingInput {
       : "";
   const whatsappNumber =
     typeof body.whatsappNumber === "string" ? body.whatsappNumber.trim() : "";
-  const whatsappDigits = whatsappNumber.replace(/\D/g, "");
-  let whatsappPhone: string | null = null;
+  const parsedWhatsAppPhone = normalizeOptionalWhatsAppPhone(whatsappCountryCode, whatsappNumber);
   const timezone =
     body.timezone === undefined
       ? "UTC"
@@ -141,21 +141,10 @@ export function parseOnboardingInput(value: unknown): OnboardingInput {
   if (!/^[A-Z]{2}$/.test(countryCode)) {
     throw new OnboardingError("Choose a valid two-letter country code.", 400);
   }
-  if (whatsappNumber) {
-    if (!/^\+\d{1,4}$/.test(whatsappCountryCode)) {
-      throw new OnboardingError("Choose a WhatsApp country calling code.", 400);
-    }
-    if (!/^[\d\s().-]+$/.test(whatsappNumber)) {
-      throw new OnboardingError("Enter a valid WhatsApp number.", 400);
-    }
-    whatsappPhone = `${whatsappCountryCode}${whatsappDigits}`;
-    if (!/^\+\d{8,15}$/.test(whatsappPhone)) {
-      throw new OnboardingError(
-        "WhatsApp number must contain 8–15 digits including the country calling code.",
-        400
-      );
-    }
+  if (!parsedWhatsAppPhone.ok) {
+    throw new OnboardingError(parsedWhatsAppPhone.error, 400);
   }
+  const whatsappPhone = parsedWhatsAppPhone.phone;
   try {
     new Intl.DateTimeFormat("en", { timeZone: timezone });
   } catch {
